@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { OfficerSidebar } from "@/components/layout/officer-sidebar";
 import { getSession } from "@/lib/auth";
 
 export default async function OfficerLayout({
@@ -17,5 +18,10 @@ export default async function OfficerLayout({
     redirect("/marketplace");
   }
 
-  return <>{children}</>;
+  return (
+    <div className="flex min-h-[calc(100vh-4rem)]">
+      <OfficerSidebar />
+      <main className="min-w-0 flex-1 px-6 py-8">{children}</main>
+    </div>
+  );
 }

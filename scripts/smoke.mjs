@@ -1095,6 +1095,294 @@ async function checkTimeline() {
   );
 }
 
+async function checkAdmin() {
+  // 1. Auth guards — every admin route returns 401 without cookie
+  let response = await api("/api/admin/stats");
+  expectStatus(response, 401, "GET /api/admin/stats without cookie → 401");
+
+  response = await api("/api/admin/users");
+  expectStatus(response, 401, "GET /api/admin/users without cookie → 401");
+
+  response = await api("/api/admin/lots");
+  expectStatus(response, 401, "GET /api/admin/lots without cookie → 401");
+
+  response = await api("/api/admin/users/1", { method: "PATCH", body: { isActive: false } });
+  expectStatus(response, 401, "PATCH /api/admin/users/[id] without cookie → 401");
+
+  response = await api("/api/admin/lots/1/remove", { method: "PATCH" });
+  expectStatus(response, 401, "PATCH /api/admin/lots/[id]/remove without cookie → 401");
+
+  // 2. 403 for a normal USER on every admin route
+  response = await api("/api/auth/login", {
+    method: "POST",
+    body: { email: "user1@ecowaste.test", password: "User1234!" },
+  });
+  expectStatus(response, 200, "POST /api/auth/login admin user1");
+  const userCookie = sessionCookieFrom(response, "admin user1 login");
+
+  response = await api("/api/admin/stats", { cookie: userCookie });
+  expectStatus(response, 403, "GET /api/admin/stats as USER → 403");
+
+  response = await api("/api/admin/users", { cookie: userCookie });
+  expectStatus(response, 403, "GET /api/admin/users as USER → 403");
+
+  response = await api("/api/admin/lots", { cookie: userCookie });
+  expectStatus(response, 403, "GET /api/admin/lots as USER → 403");
+
+  response = await api("/api/admin/users/1", {
+    method: "PATCH",
+    cookie: userCookie,
+    body: { isActive: false },
+  });
+  expectStatus(response, 403, "PATCH /api/admin/users/[id] as USER → 403");
+
+  response = await api("/api/admin/lots/1/remove", {
+    method: "PATCH",
+    cookie: userCookie,
+  });
+  expectStatus(response, 403, "PATCH /api/admin/lots/[id]/remove as USER → 403");
+
+  // 3. Officer login
+  response = await api("/api/auth/login", {
+    method: "POST",
+    body: { email: "officer@ecowaste.test", password: "Officer123!" },
+  });
+  expectStatus(response, 200, "POST /api/auth/login officer admin");
+  const officerCookie = sessionCookieFrom(response, "officer admin login");
+
+  // 4. GET /api/admin/stats shape
+  response = await api("/api/admin/stats", { cookie: officerCookie });
+  expectStatus(response, 200, "GET /api/admin/stats as OFFICER");
+  const stats = response.data;
+  assert(typeof stats?.users === "number", "stats missing users");
+  assert(typeof stats?.activeUsers === "number", "stats missing activeUsers");
+  assert(typeof stats?.lots === "number", "stats missing lots");
+  assert(typeof stats?.availableLots === "number", "stats missing availableLots");
+  assert(typeof stats?.orders === "number", "stats missing orders");
+  assert(typeof stats?.pendingOrders === "number", "stats missing pendingOrders");
+  assert(Array.isArray(stats?.kgByMaterial), "stats missing kgByMaterial");
+  assert(Array.isArray(stats?.lotsByStatus), "stats missing lotsByStatus");
+  assert(Array.isArray(stats?.lotsPerDay), "stats missing lotsPerDay");
+  assert(
+    stats.lotsPerDay.length === 14,
+    `stats lotsPerDay must have 14 entries, got ${stats.lotsPerDay.length}`,
+  );
+  assert(
+    stats.kgByMaterial.every(
+      (r) => typeof r.material === "string" && typeof r.kg === "number",
+    ),
+    "kgByMaterial entries have wrong shape",
+  );
+  assert(
+    stats.lotsByStatus.every(
+      (r) => typeof r.status === "string" && typeof r.count === "number",
+    ),
+    "lotsByStatus entries have wrong shape",
+  );
+
+  // 5. GET /api/admin/users pagination + search
+  response = await api("/api/admin/users", { cookie: officerCookie });
+  expectStatus(response, 200, "GET /api/admin/users");
+  assert(Array.isArray(response.data?.items), "users missing items");
+  assert(typeof response.data?.total === "number", "users missing total");
+  assert(response.data.total >= 3, "seed has at least 3 users");
+  assert(
+    response.data.items.every(
+      (u) =>
+        typeof u.id === "number" &&
+        typeof u.name === "string" &&
+        typeof u.email === "string" &&
+        typeof u.isActive === "boolean" &&
+        typeof u.lotCount === "number",
+    ),
+    "user item shape is incomplete",
+  );
+
+  response = await api("/api/admin/users?q=Alex", { cookie: officerCookie });
+  expectStatus(response, 200, "GET /api/admin/users?q=Alex");
+  assert(
+    response.data?.items?.every((u) =>
+      u.name.toLowerCase().includes("alex") ||
+      u.email.toLowerCase().includes("alex"),
+    ),
+    "user search returned wrong results",
+  );
+
+  response = await api("/api/admin/users?page=0", { cookie: officerCookie });
+  expectStatus(response, 400, "GET /api/admin/users?page=0 → 400");
+
+  // 6. PATCH /api/admin/users/[id] — activate / deactivate
+  // Find user2's id from the list
+  response = await api("/api/admin/users?q=Sam+Chen", { cookie: officerCookie });
+  expectStatus(response, 200, "GET /api/admin/users search Sam Chen");
+  const samUser = response.data?.items?.find((u) => u.name === "Sam Chen");
+  assert(samUser, "Sam Chen not found in user list");
+
+  response = await api(`/api/admin/users/${samUser.id}`, {
+    method: "PATCH",
+    cookie: officerCookie,
+    body: { isActive: false },
+  });
+  expectStatus(response, 200, "PATCH /api/admin/users/[id] deactivate");
+  assert(response.data?.user?.isActive === false, "user was not deactivated");
+
+  response = await api(`/api/admin/users/${samUser.id}`, {
+    method: "PATCH",
+    cookie: officerCookie,
+    body: { isActive: true },
+  });
+  expectStatus(response, 200, "PATCH /api/admin/users/[id] reactivate");
+  assert(response.data?.user?.isActive === true, "user was not reactivated");
+
+  // Officer cannot deactivate themselves
+  response = await api("/api/admin/users", { cookie: officerCookie });
+  expectStatus(response, 200, "GET /api/admin/users for officer id");
+  const officerUser = response.data?.items?.find((u) => u.role === "OFFICER");
+  assert(officerUser, "officer not found in user list");
+
+  response = await api(`/api/admin/users/${officerUser.id}`, {
+    method: "PATCH",
+    cookie: officerCookie,
+    body: { isActive: false },
+  });
+  expectStatus(response, 403, "PATCH officer cannot deactivate themselves → 403");
+
+  response = await api("/api/admin/users/999999999", {
+    method: "PATCH",
+    cookie: officerCookie,
+    body: { isActive: false },
+  });
+  expectStatus(response, 404, "PATCH /api/admin/users/[id] missing → 404");
+
+  response = await api("/api/admin/users/not-a-number", {
+    method: "PATCH",
+    cookie: officerCookie,
+    body: { isActive: false },
+  });
+  expectStatus(response, 400, "PATCH /api/admin/users/not-a-number → 400");
+
+  // 7. GET /api/admin/lots
+  response = await api("/api/admin/lots", { cookie: officerCookie });
+  expectStatus(response, 200, "GET /api/admin/lots");
+  assert(Array.isArray(response.data?.items), "admin lots missing items");
+  assert(typeof response.data?.total === "number", "admin lots missing total");
+  assert(response.data.total >= 15, "seed has at least 15 lots");
+  assert(
+    response.data.items.every(
+      (lot) =>
+        typeof lot.id === "number" &&
+        typeof lot.material === "string" &&
+        typeof lot.quantity === "number" &&
+        typeof lot.location === "string" &&
+        typeof lot.status === "string" &&
+        typeof lot.sellerName === "string",
+    ),
+    "admin lot item shape is incomplete",
+  );
+  assert(
+    !JSON.stringify(response.data).includes("passwordHash"),
+    "admin lots leaked passwordHash",
+  );
+
+  // filter by status
+  response = await api("/api/admin/lots?status=AVAILABLE", { cookie: officerCookie });
+  expectStatus(response, 200, "GET /api/admin/lots?status=AVAILABLE");
+  assert(
+    response.data?.items?.every((lot) => lot.status === "AVAILABLE"),
+    "admin lots status filter returned wrong status",
+  );
+
+  // filter by material
+  response = await api("/api/admin/lots?material=PAPER", { cookie: officerCookie });
+  expectStatus(response, 200, "GET /api/admin/lots?material=PAPER");
+  assert(
+    response.data?.items?.every((lot) => lot.material === "PAPER"),
+    "admin lots material filter returned wrong material",
+  );
+
+  // 8. Create a fixture lot to remove
+  response = await api("/api/auth/login", {
+    method: "POST",
+    body: { email: "user1@ecowaste.test", password: "User1234!" },
+  });
+  expectStatus(response, 200, "POST /api/auth/login admin fixture seller");
+  const sellerCookie = sessionCookieFrom(response, "admin fixture seller login");
+
+  const stamp = Date.now();
+  response = await api("/api/lots", {
+    method: "POST",
+    cookie: sellerCookie,
+    body: {
+      material: "GLASS",
+      quantity: 5,
+      unit: "kg",
+      location: `Admin Smoke Remove ${stamp}`,
+    },
+  });
+  expectStatus(response, 201, "POST /api/lots admin remove fixture");
+  const removableLotId = response.data?.lot?.id;
+  assert(removableLotId, "admin remove fixture lot has no id");
+
+  // 9. PATCH /api/admin/lots/[id]/remove
+  response = await api(`/api/admin/lots/${removableLotId}/remove`, {
+    method: "PATCH",
+    cookie: officerCookie,
+  });
+  expectStatus(response, 200, "PATCH /api/admin/lots/[id]/remove");
+  assert(
+    response.data?.lot?.status === "REMOVED",
+    "officer remove did not set REMOVED",
+  );
+
+  // Verify event was logged
+  response = await api(`/api/lots/${removableLotId}/timeline`, {
+    cookie: officerCookie,
+  });
+  expectStatus(response, 200, "GET timeline after officer remove");
+  assert(
+    response.data?.events?.some((e) => e.type === "LOT_REMOVED"),
+    "LOT_REMOVED event missing after officer removal",
+  );
+  assert(
+    response.data?.events?.find((e) => e.type === "LOT_REMOVED")
+      ?.note?.includes("officer"),
+    "LOT_REMOVED note must mention officer",
+  );
+
+  // Cannot remove again
+  response = await api(`/api/admin/lots/${removableLotId}/remove`, {
+    method: "PATCH",
+    cookie: officerCookie,
+  });
+  expectStatus(response, 409, "PATCH /api/admin/lots/[id]/remove already removed → 409");
+
+  // Cannot remove a SOLD lot — find one from seed
+  response = await api("/api/admin/lots?status=SOLD", { cookie: officerCookie });
+  expectStatus(response, 200, "GET /api/admin/lots sold for remove test");
+  const soldLot = response.data?.items?.[0];
+  assert(soldLot, "no SOLD lot available for remove test");
+
+  response = await api(`/api/admin/lots/${soldLot.id}/remove`, {
+    method: "PATCH",
+    cookie: officerCookie,
+  });
+  expectStatus(response, 409, "PATCH /api/admin/lots/[id]/remove SOLD → 409");
+
+  // Missing lot
+  response = await api("/api/admin/lots/999999999/remove", {
+    method: "PATCH",
+    cookie: officerCookie,
+  });
+  expectStatus(response, 404, "PATCH /api/admin/lots/[id]/remove missing → 404");
+
+  // Invalid id
+  response = await api("/api/admin/lots/not-a-number/remove", {
+    method: "PATCH",
+    cookie: officerCookie,
+  });
+  expectStatus(response, 400, "PATCH /api/admin/lots/not-a-number/remove → 400");
+}
+
 async function main() {
   console.log(`Smoke testing ${BASE_URL}\n`);
 
@@ -1104,6 +1392,7 @@ async function main() {
   await checkMarketplace(userCookie);
   await checkOrders(userCookie);
   await checkTimeline();
+  await checkAdmin();
 
   // Add one function per feature as the feature ships.
   console.log("\nAll smoke checks passed.");

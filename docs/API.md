@@ -32,6 +32,11 @@ endpoints require a signed-in user.
 | PATCH | `/api/orders/[id]/confirm-handover` | lot seller, PENDING | — | `{ order }` (COMPLETED, lot `SOLD`) |
 | PATCH | `/api/orders/[id]/cancel` | buyer or seller, PENDING | — | `{ order }` (CANCELLED, lot `AVAILABLE`) |
 | GET | `/api/lots/[id]/timeline` | signed in | — | `{ events }` (chronological) |
+| GET | `/api/admin/stats` | OFFICER | — | expanded stats with chart data |
+| GET | `/api/admin/users` | OFFICER | query `q?, page?, limit?` | `{ items, total, page, pages }` |
+| PATCH | `/api/admin/users/[id]` | OFFICER | `{ isActive }` | `{ user }` |
+| GET | `/api/admin/lots` | OFFICER | query `material?, status?, q?, page?, limit?` | `{ items, total, page, pages }` |
+| PATCH | `/api/admin/lots/[id]/remove` | OFFICER | — | `{ lot }` (status `REMOVED`) |
 
 `user` is always the public shape `{ id, name, email, role }`; password hashes
 are never returned.
@@ -224,6 +229,45 @@ emails are never included.
 
 `POST /api/orders`, confirm and cancel all return `{ order }` in the same shape,
 with the caller's `otherPartyName`.
+
+## Admin (officer-only)
+
+All `/api/admin/*` routes require `OFFICER`; a signed-in USER gets 403, no
+cookie gets 401.
+
+`GET /api/admin/stats` returns the full platform overview:
+
+```json
+{
+  "users": 3, "activeUsers": 3, "lots": 15, "availableLots": 11,
+  "orders": 2, "pendingOrders": 0,
+  "kgByMaterial": [{ "material": "Paper", "kg": 104.5 }, ...],
+  "lotsByMaterial": [{ "material": "Paper", "count": 3 }, ...],
+  "lotsByStatus": [{ "status": "AVAILABLE", "count": 11 }, ...],
+  "ordersByStatus": [{ "status": "COMPLETED", "count": 1 }, ...],
+  "lotsPerDay": [{ "date": "2026-11-30", "count": 0 }, ...]
+}
+```
+
+`lotsPerDay` always has exactly 14 entries (zero-filled).
+
+`GET /api/admin/users` returns a paginated list of all users. Each item has
+`{ id, name, email, role, isActive, createdAt, lotCount }`. Emails are included
+here (officer-only). `q` searches name and email (case-insensitive). Default
+`limit` is 20; maximum 100.
+
+`PATCH /api/admin/users/[id]` takes `{ "isActive": true|false }`. An officer
+cannot deactivate themselves (403) or other officers (403). Missing user → 404;
+invalid id → 400.
+
+`GET /api/admin/lots` returns all lots across all statuses. Each item has
+`{ id, material, quantity, unit, location, status, sellerName, createdAt }`.
+Filters: `material`, `status`, `q` (location contains). Default `limit` 20,
+maximum 100.
+
+`PATCH /api/admin/lots/[id]/remove` sets the lot status to `REMOVED` and logs
+`LOT_REMOVED` with the officer as actor. Rejects SOLD lots (409) and
+already-removed lots (409). Missing lot → 404; invalid id → 400.
 
 ## Officer
 

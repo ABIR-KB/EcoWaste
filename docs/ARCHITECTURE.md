@@ -207,12 +207,44 @@ Implemented in T6 with `src/features/events/`.
 - Seeded lots have no `LotEvent` rows by design; their timeline shows
   `No history has been recorded for this lot yet.`
 
+## Officer area
+
+Implemented in T7 with `src/features/admin/`.
+
+- All `/api/admin/*` routes enforce `requireRole(Role.OFFICER)` — 401 without
+  cookie, 403 for USER.
+- `GET /api/admin/stats` returns expanded platform data: total and active user
+  counts, total and available lot counts, total and pending order counts, plus
+  aggregated chart data: kg and lot count per material (`groupBy`), lot count
+  per status, order count per status, and lots created per day for the last 14
+  days (zero-filled to always return 14 entries).
+- `GET /api/admin/users` lists all users with a lot count (`_count: { lots }`)
+  and supports name/email search and pagination.
+- `PATCH /api/admin/users/[id]` toggles `isActive`. An officer cannot change
+  their own status (403) and cannot modify other officers (403).
+- `GET /api/admin/lots` lists all lots across all statuses with optional
+  `material`, `status`, and `q` (location substring) filters.
+- `PATCH /api/admin/lots/[id]/remove` sets `REMOVED`, logs `LOT_REMOVED` with
+  the officer as actor, and rejects `SOLD` and already-`REMOVED` lots (409).
+- `src/components/layout/officer-sidebar.tsx` is a client component that uses
+  `usePathname` for active-link highlighting. The officer layout wraps children
+  in a flex container with the sidebar on the left.
+- `/officer/dashboard` renders stat cards and three recharts charts (bar for kg
+  by material, doughnut for lots by status, line for lots per day). Charts are
+  isolated in `src/features/admin/components/admin-charts.tsx` (`"use client"`)
+  so the page component itself can remain a server component.
+- `/officer/users` has debounced search, paginated table, and
+  activate/deactivate toggle with toast feedback.
+- `/officer/lots` has material/status/location filters, paginated table, a
+  Timeline link to `/lots/[id]#history`, and a two-step remove action.
+
 ## Feature map
 
 Target routes/pages for the whole project. T1 implements `/api/health`; T2
 implements auth, `/api/me`, and officer stats; T3 implements lots, uploads and
 the classifier stub; T4 implements the marketplace feed and lot detail; T5
-implements orders and handover; T6 implements the lot timeline.
+implements orders and handover; T6 implements the lot timeline; T7 implements
+the officer admin area.
 
 | Feature | FRs | Service file | Routes | Pages |
 | --- | --- | --- | --- | --- |
@@ -220,7 +252,7 @@ implements orders and handover; T6 implements the lot timeline.
 | Lots | FR03, FR04, FR09, FR10, FR11 | `src/features/lots/service.ts` | `/api/lots`, `/api/lots/mine`, `/api/lots/[id]`, `/api/classify`, `/api/uploads/[file]` | `(user)/marketplace`, `(user)/lots/[id]`, `(user)/lots/new`, `(user)/my-lots` |
 | Orders | FR12, FR13, FR14 | `src/features/orders/service.ts` | `/api/orders`, `/api/orders/[id]/confirm`, `/api/orders/[id]/cancel` | `(user)/my-orders`, order actions on lot detail |
 | Events | FR17, FR18, FR19 | `src/features/events/service.ts` | `/api/lots/[id]/timeline` | Lot timeline on `(user)/lots/[id]`; history links from `my-lots` and `my-orders` |
-| Admin | FR20 | `src/features/admin/service.ts` | `/api/officer/users`, `/api/officer/lots`, `/api/officer/stats` | `officer/dashboard`, `officer/users`, `officer/lots` |
+| Admin | FR20 | `src/features/admin/service.ts` | `/api/admin/stats`, `/api/admin/users`, `/api/admin/users/[id]`, `/api/admin/lots`, `/api/admin/lots/[id]/remove` | `officer/dashboard`, `officer/users`, `officer/lots` |
 | Classifier | stub (no FR) | `src/features/classifier/service.ts` | `/api/classify` (stub) | Suggestion panel on `(user)/lots/new` |
 
 ## Cross-cutting helpers
