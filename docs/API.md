@@ -31,6 +31,7 @@ endpoints require a signed-in user.
 | GET | `/api/orders/mine` | signed in | query `as=buyer\|seller` (default `buyer`) | `{ orders }` |
 | PATCH | `/api/orders/[id]/confirm-handover` | lot seller, PENDING | — | `{ order }` (COMPLETED, lot `SOLD`) |
 | PATCH | `/api/orders/[id]/cancel` | buyer or seller, PENDING | — | `{ order }` (CANCELLED, lot `AVAILABLE`) |
+| GET | `/api/lots/[id]/timeline` | signed in | — | `{ events }` (chronological) |
 
 `user` is always the public shape `{ id, name, email, role }`; password hashes
 are never returned.
@@ -228,6 +229,55 @@ with the caller's `otherPartyName`.
 
 `GET /api/officer/stats` requires `OFFICER`; a signed-in USER gets 403. It is
 the first protected officer endpoint and backs the T7 dashboard.
+
+## Timeline
+
+`GET /api/lots/[id]/timeline` requires a signed-in user. It returns all events
+for the lot in chronological order (`createdAt asc, id asc`). A non-numeric id
+→ 400; a missing lot → 404.
+
+Each event is:
+
+```json
+{
+  "id": 1,
+  "type": "LOT_CREATED",
+  "note": "Listed 17 kg of Paper at Market Street.",
+  "actorName": "Alex Rivera",
+  "createdAt": "2026-12-13T09:00:00.000Z"
+}
+```
+
+Actor email and id are never returned. Events are append-only — there are no
+update or delete endpoints.
+
+Event types and when they appear:
+
+| Type | Trigger |
+| --- | --- |
+| `LOT_CREATED` | Lot created |
+| `LABEL_SET_MANUALLY` | Lot created with no AI suggestion |
+| `LABEL_CONFIRMED` | Lot created; AI suggestion accepted |
+| `LABEL_CORRECTED` | Lot created; AI suggestion overridden |
+| `LOT_UPDATED` | Quantity or location edited |
+| `LOT_REMOVED` | Lot removed by seller |
+| `ORDER_PLACED` | Order created by buyer |
+| `HANDOVER_CONFIRMED` | Handover confirmed by seller |
+| `ORDER_CANCELLED` | Order cancelled by buyer or seller |
+
+```json
+{
+  "events": [
+    {
+      "id": 1,
+      "type": "LOT_CREATED",
+      "note": "Listed 17 kg of Paper at Market Street.",
+      "actorName": "Alex Rivera",
+      "createdAt": "2026-12-13T09:00:00.000Z"
+    }
+  ]
+}
+```
 
 ## Health
 

@@ -140,8 +140,8 @@ Implemented in T4 with `src/features/lots/service.ts` and
   loading, error, empty, and no-photo placeholder states. Pagination is
   client-side Previous/Next over the API's `page`/`pages`.
 - `/lots/[id]` (`lot-detail`) loads the detail endpoint and shows photo,
-  material/status badges, quantity, location, seller, dates, and clearly
-  marked T5 (order) and T6 (timeline) placeholders.
+  material/status badges, quantity, location, seller, dates, the order panel
+  and the lot history timeline.
 - The seed adds 15 varied demo lots (11 `AVAILABLE`, 2 `RESERVED`, 2 `SOLD`)
   across both demo sellers. It is idempotent via `sellerId + material +
   location`, so re-running the seed does not duplicate lots.
@@ -175,19 +175,51 @@ Implemented in T5 with `src/features/orders/`.
 - Order events use human-readable notes: `Order placed by <name>.`,
   `Handover confirmed by <name>.`, `Order cancelled by <name>.`
 
+## Lot history and timeline
+
+Implemented in T6 with `src/features/events/`.
+
+- `LotEvent` is append-only. `logEvent(tx, lotId, type, actorId, note)` is the
+  only writer; there are no update or delete helpers, and no route mutates or
+  removes events. Every lot state change logs inside the same transaction as
+  the change it describes:
+  - create → `LOT_CREATED` plus `LABEL_SET_MANUALLY`, `LABEL_CONFIRMED` or
+    `LABEL_CORRECTED` depending on the AI suggestion,
+  - edit → `LOT_UPDATED`,
+  - removal → `LOT_REMOVED`,
+  - order → `ORDER_PLACED`; handover → `HANDOVER_CONFIRMED`; cancel →
+    `ORDER_CANCELLED`.
+- Event notes are human-readable sentences naming the material/quantity or the
+  actor, e.g. `Material set manually to Paper.` and
+  `Handover confirmed by Alex Rivera.`
+- `GET /api/lots/[id]/timeline` requires a session, validates the id, 404s for
+  missing lots, and returns events oldest first (`createdAt asc, id asc`). Each
+  event exposes `{ id, type, note, actorName, createdAt }`; actor emails and ids
+  are never returned.
+- `src/features/events/components/Timeline.tsx` renders a vertical timeline
+  with an icon and colour style per `EventType`, the readable note, the actor's
+  name, both a relative and an absolute timestamp, and loading/error/empty
+  states. It lives in the `id="history"` section of the lot detail page and
+  scrolls itself into view when the URL hash is `#history`, because the lot
+  detail loads on the client and the anchor does not exist at navigation time.
+- `/my-lots` rows and `/my-orders` cards link to `/lots/[id]#history` so a
+  seller or buyer can jump straight to the history of the related lot.
+- Seeded lots have no `LotEvent` rows by design; their timeline shows
+  `No history has been recorded for this lot yet.`
+
 ## Feature map
 
 Target routes/pages for the whole project. T1 implements `/api/health`; T2
 implements auth, `/api/me`, and officer stats; T3 implements lots, uploads and
 the classifier stub; T4 implements the marketplace feed and lot detail; T5
-implements orders and handover.
+implements orders and handover; T6 implements the lot timeline.
 
 | Feature | FRs | Service file | Routes | Pages |
 | --- | --- | --- | --- | --- |
 | Auth | FR01, FR02 | `src/features/auth/service.ts` | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/me` | `(auth)/login`, `(auth)/register`, `(user)/profile` |
 | Lots | FR03, FR04, FR09, FR10, FR11 | `src/features/lots/service.ts` | `/api/lots`, `/api/lots/mine`, `/api/lots/[id]`, `/api/classify`, `/api/uploads/[file]` | `(user)/marketplace`, `(user)/lots/[id]`, `(user)/lots/new`, `(user)/my-lots` |
 | Orders | FR12, FR13, FR14 | `src/features/orders/service.ts` | `/api/orders`, `/api/orders/[id]/confirm`, `/api/orders/[id]/cancel` | `(user)/my-orders`, order actions on lot detail |
-| Events | FR17, FR18, FR19 | `src/features/events/service.ts` | `/api/lots/[id]/events` | Lot timeline on `(user)/lots/[id]` |
+| Events | FR17, FR18, FR19 | `src/features/events/service.ts` | `/api/lots/[id]/timeline` | Lot timeline on `(user)/lots/[id]`; history links from `my-lots` and `my-orders` |
 | Admin | FR20 | `src/features/admin/service.ts` | `/api/officer/users`, `/api/officer/lots`, `/api/officer/stats` | `officer/dashboard`, `officer/users`, `officer/lots` |
 | Classifier | stub (no FR) | `src/features/classifier/service.ts` | `/api/classify` (stub) | Suggestion panel on `(user)/lots/new` |
 

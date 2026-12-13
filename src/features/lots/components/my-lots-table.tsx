@@ -217,11 +217,27 @@ export function MyLotsTable({ justCreated = false }: { justCreated?: boolean }) 
     }
 
     if (lot.status !== "AVAILABLE") {
-      return <span className="text-xs text-stone-400">Locked</span>;
+      return (
+        <div className="flex items-center justify-end gap-3">
+          <Link
+            href={`/lots/${lot.id}#history`}
+            className="text-sm font-medium text-eco-700 hover:underline"
+          >
+            View history
+          </Link>
+          <span className="text-xs text-stone-400">Locked</span>
+        </div>
+      );
     }
 
     return (
-      <div className="flex justify-end gap-2">
+      <div className="flex items-center justify-end gap-2">
+        <Link
+          href={`/lots/${lot.id}#history`}
+          className="mr-1 text-sm font-medium text-eco-700 hover:underline"
+        >
+          View history
+        </Link>
         <Button
           size="sm"
           variant="outline"

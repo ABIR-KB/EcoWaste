@@ -259,6 +259,13 @@ export function MyOrdersView() {
                     : ""}
                   {` · Lot ${LOT_STATUS_LABELS[order.lot.status].toLowerCase()}`}
                 </p>
+
+                <Link
+                  href={`/lots/${order.lot.id}#history`}
+                  className="inline-flex text-sm font-medium text-eco-700 hover:underline"
+                >
+                  View history
+                </Link>
               </div>
 
               {order.status === "PENDING" ? (

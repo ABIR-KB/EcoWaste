@@ -894,6 +894,207 @@ async function checkOrders(outsiderCookie) {
   expectStatus(response, 409, "DELETE sold order fixture → 409");
 }
 
+async function checkTimeline() {
+  const stamp = Date.now();
+  const marker = `Timeline Smoke ${stamp}`;
+
+  let response = await api("/api/lots/1/timeline");
+  expectStatus(response, 401, "GET /api/lots/[id]/timeline without cookie → 401");
+
+  response = await api("/api/auth/login", {
+    method: "POST",
+    body: { email: "user1@ecowaste.test", password: "User1234!" },
+  });
+  expectStatus(response, 200, "POST /api/auth/login timeline seller");
+  const sellerCookie = sessionCookieFrom(response, "timeline seller login");
+
+  response = await api("/api/auth/login", {
+    method: "POST",
+    body: { email: "user2@ecowaste.test", password: "User1234!" },
+  });
+  expectStatus(response, 200, "POST /api/auth/login timeline buyer");
+  const buyerCookie = sessionCookieFrom(response, "timeline buyer login");
+
+  response = await api("/api/lots", {
+    method: "POST",
+    cookie: sellerCookie,
+    body: {
+      material: "PAPER",
+      quantity: 17,
+      unit: "kg",
+      location: marker,
+    },
+  });
+  expectStatus(response, 201, "POST /api/lots timeline fixture");
+  const lotId = response.data?.lot?.id;
+
+  response = await api(`/api/lots/${lotId}/timeline`, {
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 200, "GET /api/lots/[id]/timeline after create");
+  assert(
+    response.data?.events?.length === 2,
+    "new lot timeline must have creation + label events",
+  );
+  assert(
+    response.data.events[0]?.type === "LOT_CREATED" &&
+      response.data.events[1]?.type === "LABEL_SET_MANUALLY",
+    "new lot timeline has the wrong event types",
+  );
+  assert(
+    response.data.events[0]?.note.includes(marker),
+    "creation note is missing the lot location",
+  );
+  assert(
+    response.data.events[1]?.note === "Material set manually to Paper.",
+    "manual label note is unclear",
+  );
+  assert(
+    response.data.events.every((event) => event.actorName === "Alex Rivera"),
+    "creation events have the wrong actor",
+  );
+
+  response = await api("/api/lots/not-a-number/timeline", {
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 400, "GET /api/lots/[id]/timeline invalid id → 400");
+
+  response = await api("/api/lots/999999999/timeline", {
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 404, "GET /api/lots/[id]/timeline missing lot → 404");
+
+  response = await api("/api/orders", {
+    method: "POST",
+    cookie: buyerCookie,
+    body: { lotId },
+  });
+  expectStatus(response, 201, "POST /api/orders first timeline order");
+
+  response = await api(`/api/lots/${lotId}/timeline`, {
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 200, "GET timeline after first order");
+  assert(
+    response.data?.events?.length === 3 &&
+      response.data.events[2]?.type === "ORDER_PLACED",
+    "timeline is missing ORDER_PLACED",
+  );
+  assert(
+    response.data.events[2]?.note === "Order placed by Sam Chen.",
+    "ORDER_PLACED note is unclear",
+  );
+
+  // Find the pending order through the buyer list, then cancel it.
+  response = await api("/api/orders/mine", { cookie: buyerCookie });
+  expectStatus(response, 200, "GET buyer orders for timeline cancel");
+  const pendingOrder = response.data?.orders?.find(
+    (order) => order.lot.id === lotId && order.status === "PENDING",
+  );
+  assert(pendingOrder, "pending order is missing for timeline cancel");
+
+  response = await api(`/api/orders/${pendingOrder.id}/cancel`, {
+    method: "PATCH",
+    cookie: buyerCookie,
+  });
+  expectStatus(response, 200, "PATCH cancel for timeline");
+
+  response = await api(`/api/lots/${lotId}/timeline`, {
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 200, "GET timeline after cancel");
+  assert(
+    response.data?.events?.length === 4 &&
+      response.data.events[3]?.type === "ORDER_CANCELLED",
+    "timeline is missing ORDER_CANCELLED",
+  );
+  assert(
+    response.data.events[3]?.note === "Order cancelled by Sam Chen.",
+    "ORDER_CANCELLED note is unclear",
+  );
+
+  response = await api("/api/orders", {
+    method: "POST",
+    cookie: buyerCookie,
+    body: { lotId },
+  });
+  expectStatus(response, 201, "POST /api/orders second timeline order");
+  const secondOrderId = response.data?.order?.id;
+
+  response = await api(`/api/lots/${lotId}/timeline`, {
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 200, "GET timeline after re-order");
+  assert(
+    response.data?.events?.length === 5 &&
+      response.data.events[4]?.type === "ORDER_PLACED",
+    "timeline is missing the second ORDER_PLACED",
+  );
+
+  response = await api(`/api/orders/${secondOrderId}/confirm-handover`, {
+    method: "PATCH",
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 200, "PATCH confirm for timeline");
+
+  response = await api(`/api/lots/${lotId}/timeline`, {
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 200, "GET final timeline");
+  const events = response.data?.events ?? [];
+  const types = events.map((event) => event.type);
+  const expectedTypes = [
+    "LOT_CREATED",
+    "LABEL_SET_MANUALLY",
+    "ORDER_PLACED",
+    "ORDER_CANCELLED",
+    "ORDER_PLACED",
+    "HANDOVER_CONFIRMED",
+  ];
+  assert(
+    types.length === expectedTypes.length &&
+      types.every((type, index) => type === expectedTypes[index]),
+    `timeline sequence is wrong: ${types.join(", ")}`,
+  );
+  assert(
+    events.every(
+      (event) =>
+        typeof event.id === "number" &&
+        typeof event.note === "string" &&
+        typeof event.actorName === "string" &&
+        !Number.isNaN(Date.parse(event.createdAt)),
+    ),
+    "timeline event shape is incomplete",
+  );
+  assert(
+    events.every(
+      (event, index) =>
+        index === 0 ||
+        Date.parse(event.createdAt) >= Date.parse(events[index - 1].createdAt),
+    ),
+    "timeline is not in chronological order",
+  );
+  assert(
+    events[5]?.note === "Handover confirmed by Alex Rivera." &&
+      events[5]?.actorName === "Alex Rivera",
+    "HANDOVER_CONFIRMED note or actor is unclear",
+  );
+  assert(
+    !JSON.stringify(response.data).includes("@"),
+    "timeline leaked an email address",
+  );
+
+  const finalIds = events.map((event) => event.id).join(",");
+  const repeat = await api(`/api/lots/${lotId}/timeline`, {
+    cookie: sellerCookie,
+  });
+  expectStatus(repeat, 200, "GET timeline is repeatable");
+  assert(
+    repeat.data?.events?.map((event) => event.id).join(",") === finalIds,
+    "timeline events changed between reads (not append-only)",
+  );
+}
+
 async function main() {
   console.log(`Smoke testing ${BASE_URL}\n`);
 
@@ -902,6 +1103,7 @@ async function main() {
   await checkLots(userCookie);
   await checkMarketplace(userCookie);
   await checkOrders(userCookie);
+  await checkTimeline();
 
   // Add one function per feature as the feature ships.
   console.log("\nAll smoke checks passed.");

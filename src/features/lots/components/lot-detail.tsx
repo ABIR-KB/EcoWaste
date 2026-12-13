@@ -16,6 +16,7 @@ import {
   MATERIAL_LABELS,
 } from "@/lib/constants";
 import type { OrderView } from "@/features/orders/types";
+import { Timeline } from "@/features/events/components/Timeline";
 import type { LotDetail } from "../types";
 
 const dateFormatter = new Intl.DateTimeFormat("en", {
@@ -358,24 +359,7 @@ export function LotDetailView({
         </div>
       </div>
 
-      <section
-        aria-labelledby="timeline-heading"
-        className="rounded-2xl border border-dashed border-stone-300 bg-white p-6"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <h2
-            id="timeline-heading"
-            className="text-base font-semibold text-stone-900"
-          >
-            Lot timeline
-          </h2>
-          <Badge variant="neutral">T6</Badge>
-        </div>
-        <p className="mt-2 text-sm text-stone-500">
-          The lot&apos;s creation, label confirmation, edits and handover events
-          will appear here in T6.
-        </p>
-      </section>
+      <Timeline lotId={lot.id} />
     </div>
   );
 }
