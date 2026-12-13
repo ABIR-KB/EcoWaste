@@ -3,8 +3,9 @@ const SESSION_COOKIE = "ecowaste_session";
 
 async function api(path, { method = "GET", body, cookie } = {}) {
   const headers = {};
+  const isFormData = body instanceof FormData;
 
-  if (body !== undefined) {
+  if (body !== undefined && !isFormData) {
     headers["Content-Type"] = "application/json";
   }
 
@@ -15,7 +16,12 @@ async function api(path, { method = "GET", body, cookie } = {}) {
   const response = await fetch(`${BASE_URL}${path}`, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body:
+      body === undefined
+        ? undefined
+        : isFormData
+          ? body
+          : JSON.stringify(body),
   });
 
   const text = await response.text();
@@ -196,13 +202,250 @@ async function checkAuth() {
 
   response = await api("/api/me", { cookie: userCookie });
   expectStatus(response, 200, "GET /api/me after password change");
+
+  return { userCookie };
+}
+
+const PNG_PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WlKfK0AAAAASUVORK5CYII=",
+  "base64",
+);
+
+async function checkLots(userCookie) {
+  let response = await api("/api/lots/mine");
+  expectStatus(response, 401, "GET /api/lots/mine without cookie → 401");
+
+  let form = new FormData();
+  form.append("image", new Blob([PNG_PIXEL], { type: "image/png" }), "pixel.png");
+
+  response = await api("/api/classify", {
+    method: "POST",
+    body: form,
+  });
+  expectStatus(response, 401, "POST /api/classify without cookie → 401");
+
+  form = new FormData();
+  form.append(
+    "image",
+    new Blob(["not an image"], { type: "text/plain" }),
+    "note.txt",
+  );
+
+  response = await api("/api/classify", {
+    method: "POST",
+    body: form,
+    cookie: userCookie,
+  });
+  expectStatus(response, 400, "POST /api/classify wrong type → 400");
+
+  form = new FormData();
+  form.append(
+    "image",
+    new Blob([Buffer.alloc(5 * 1024 * 1024 + 1)], { type: "image/png" }),
+    "too-large.png",
+  );
+
+  response = await api("/api/classify", {
+    method: "POST",
+    body: form,
+    cookie: userCookie,
+  });
+  expectStatus(response, 400, "POST /api/classify over 5 MB → 400");
+
+  form = new FormData();
+  form.append("image", new Blob([PNG_PIXEL], { type: "image/png" }), "pixel.png");
+
+  response = await api("/api/classify", {
+    method: "POST",
+    body: form,
+    cookie: userCookie,
+  });
+  expectStatus(response, 200, "POST /api/classify");
+  const classify = response.data;
+  assert(classify?.stub === true, "classify must report the stub");
+  assert(classify?.aiLabel === null, "stub must return a null label");
+  assert(classify?.aiConfidence === 0, "stub must return 0 confidence");
+  assert(
+    typeof classify?.photoPath === "string" &&
+      classify.photoPath.startsWith("/api/uploads/"),
+    "classify did not return a photoPath",
+  );
+
+  const photo = await fetch(`${BASE_URL}${classify.photoPath}`);
+  assert(photo.status === 200, `uploaded photo: expected 200, got ${photo.status}`);
+  assert(
+    photo.headers.get("content-type") === "image/png",
+    "uploaded photo has the wrong content type",
+  );
+  const photoBytes = Buffer.from(await photo.arrayBuffer());
+  assert(photoBytes.equals(PNG_PIXEL), "uploaded photo bytes changed");
+
+  response = await api("/api/uploads/..%2F..%2Fpackage.json");
+  expectStatus(response, 404, "GET /api/uploads traversal → 404");
+
+  response = await api("/api/uploads/missing.png");
+  expectStatus(response, 404, "GET /api/uploads missing file → 404");
+
+  const baseLot = {
+    material: "PAPER",
+    quantity: 12.5,
+    unit: "kg",
+    location: "Smoke Yard A",
+    photoPath: classify.photoPath,
+    aiLabel: null,
+    aiConfidence: null,
+  };
+
+  response = await api("/api/lots", {
+    method: "POST",
+    body: baseLot,
+  });
+  expectStatus(response, 401, "POST /api/lots without cookie → 401");
+
+  response = await api("/api/lots", {
+    method: "POST",
+    cookie: userCookie,
+    body: { ...baseLot, quantity: 0 },
+  });
+  expectStatus(response, 400, "POST /api/lots quantity 0 → 400");
+
+  response = await api("/api/lots", {
+    method: "POST",
+    cookie: userCookie,
+    body: { ...baseLot, material: "BANANA" },
+  });
+  expectStatus(response, 400, "POST /api/lots bad material → 400");
+
+  response = await api("/api/lots", {
+    method: "POST",
+    cookie: userCookie,
+    body: baseLot,
+  });
+  expectStatus(response, 201, "POST /api/lots manual label");
+  const manualLot = response.data?.lot;
+  assert(manualLot?.status === "AVAILABLE", "new lot must be AVAILABLE");
+  assert(manualLot?.photoPath === classify.photoPath, "lot lost its photo path");
+  assert(manualLot?.aiLabel === null, "manual lot aiLabel must be null");
+
+  response = await api("/api/lots", {
+    method: "POST",
+    cookie: userCookie,
+    body: {
+      material: "PAPER",
+      quantity: 3,
+      unit: "kg",
+      location: "Smoke Yard B",
+      aiLabel: "PAPER",
+      aiConfidence: 0.4,
+    },
+  });
+  expectStatus(response, 201, "POST /api/lots confirmed label");
+  const confirmedLot = response.data?.lot;
+
+  response = await api("/api/lots", {
+    method: "POST",
+    cookie: userCookie,
+    body: {
+      material: "METAL",
+      quantity: 4,
+      unit: "kg",
+      location: "Smoke Yard C",
+      aiLabel: "PAPER",
+      aiConfidence: 0.3,
+    },
+  });
+  expectStatus(response, 201, "POST /api/lots corrected label");
+  const correctedLot = response.data?.lot;
+
+  response = await api("/api/lots/mine", { cookie: userCookie });
+  expectStatus(response, 200, "GET /api/lots/mine");
+  assert(Array.isArray(response.data?.lots), "mine did not return a lots array");
+  assert(
+    response.data.lots.some((lot) => lot.id === manualLot.id),
+    "mine did not include the new lot",
+  );
+
+  response = await api(`/api/lots/${manualLot.id}`, {
+    method: "PATCH",
+    cookie: userCookie,
+    body: { quantity: 7.25, location: "Smoke Yard A2" },
+  });
+  expectStatus(response, 200, "PATCH /api/lots/[id]");
+  assert(response.data?.lot?.quantity === 7.25, "quantity update was not saved");
+  assert(
+    response.data?.lot?.location === "Smoke Yard A2",
+    "location update was not saved",
+  );
+
+  response = await api(`/api/lots/${manualLot.id}`, {
+    method: "PATCH",
+    cookie: userCookie,
+    body: {},
+  });
+  expectStatus(response, 400, "PATCH /api/lots/[id] empty body → 400");
+
+  response = await api("/api/auth/login", {
+    method: "POST",
+    body: { email: "user2@ecowaste.test", password: "User1234!" },
+  });
+  expectStatus(response, 200, "POST /api/auth/login second user");
+  const otherCookie = sessionCookieFrom(response, "second user login");
+
+  response = await api(`/api/lots/${manualLot.id}`, {
+    method: "PATCH",
+    cookie: otherCookie,
+    body: { quantity: 1 },
+  });
+  expectStatus(response, 403, "PATCH another user's lot → 403");
+
+  response = await api(`/api/lots/${manualLot.id}`, {
+    method: "DELETE",
+    cookie: otherCookie,
+  });
+  expectStatus(response, 403, "DELETE another user's lot → 403");
+
+  response = await api(`/api/lots/${correctedLot.id}`, {
+    method: "DELETE",
+    cookie: userCookie,
+  });
+  expectStatus(response, 200, "DELETE /api/lots/[id]");
+  assert(response.data?.lot?.status === "REMOVED", "remove must set REMOVED");
+
+  response = await api(`/api/lots/${correctedLot.id}`, {
+    method: "PATCH",
+    cookie: userCookie,
+    body: { quantity: 2 },
+  });
+  expectStatus(response, 409, "PATCH removed lot → 409");
+
+  response = await api(`/api/lots/${correctedLot.id}`, {
+    method: "DELETE",
+    cookie: userCookie,
+  });
+  expectStatus(response, 409, "DELETE removed lot → 409");
+
+  response = await api(`/api/lots/${confirmedLot.id}`, {
+    method: "DELETE",
+    cookie: userCookie,
+  });
+  expectStatus(response, 200, "DELETE confirmed-label lot");
+
+  response = await api("/api/lots/mine", { cookie: userCookie });
+  expectStatus(response, 200, "GET /api/lots/mine after remove");
+  assert(
+    response.data.lots.some(
+      (lot) => lot.id === correctedLot.id && lot.status === "REMOVED",
+    ),
+    "removed lot must remain in the seller's history",
+  );
 }
 
 async function main() {
   console.log(`Smoke testing ${BASE_URL}\n`);
 
   await checkHealth();
-  await checkAuth();
+  const { userCookie } = await checkAuth();
+  await checkLots(userCookie);
 
   // Add one function per feature as the feature ships.
   console.log("\nAll smoke checks passed.");

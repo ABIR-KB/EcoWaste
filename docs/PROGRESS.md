@@ -5,7 +5,7 @@ Update at the end of every task. Status: todo | in-progress | done
 |---|------|-----|--------|
 | T1 | Foundation: Next.js, Prisma schema, lib helpers, UI shell | - | done |
 | T2 | Auth and roles | FR01, FR02 | done |
-| T3 | Create lot with manual label | FR03, FR04, FR09 | todo |
+| T3 | Create lot with manual label | FR03, FR04, FR09 | done |
 | T4 | Marketplace search and filters | FR10, FR11 | todo |
 | T5 | Orders and handover | FR12, FR13, FR14 | todo |
 | T6 | Lot history and timeline | FR17, FR18, FR19 | todo |
@@ -15,25 +15,30 @@ Update at the end of every task. Status: todo | in-progress | done
 
 ## Last note
 
-T2 complete. Auth is end-to-end: register (`USER` only), login with a 1-day
-httpOnly JWT cookie, logout, `GET/PATCH /api/me` (name and password with current
-password check), inactive accounts rejected, and role guards. Pages `/login`,
-`/register`, `/profile`, a working landing page, and a role-aware Navbar.
-`(user)` layouts redirect signed-out visitors to `/login`; `officer` layouts
-redirect non-officers to `/marketplace`. Login sends USER to `/marketplace` and
-OFFICER to `/officer/dashboard`. Seed accounts are idempotent:
-`officer@ecowaste.test / Officer123!`, `user1@ecowaste.test` and
-`user2@ecowaste.test` / `User1234!`. `GET /api/officer/stats` is the first
-`requireRole(OFFICER)` route and backs T7. Marketplace/orders/officer pages are
-placeholders for T3–T7.
+T3 complete. Sellers can create and manage lots end-to-end. `POST /api/classify`
+accepts a multipart JPG/PNG/WebP up to 5 MB, saves it under `uploads/` with a
+random name, calls the classifier stub and returns
+`{ photoPath, aiLabel, aiConfidence, stub }` (label null, confidence 0).
+`GET /api/uploads/[file]` serves those photos publicly with a strict filename
+check and the right content type. `POST /api/lots` validates material,
+positive quantity, unit (default `kg`), location and optional photo/suggestion,
+then creates the lot and logs `LOT_CREATED` plus `LABEL_SET_MANUALLY`,
+`LABEL_CONFIRMED` or `LABEL_CORRECTED` in one transaction. `GET
+/api/lots/mine` returns all own lots newest first. `PATCH /api/lots/[id]` edits
+quantity/location and `DELETE /api/lots/[id]` sets `REMOVED`; both are
+owner-only, only while `AVAILABLE`, use a conditional update, and log
+`LOT_UPDATED` / `LOT_REMOVED`. Lots are never hard-deleted. The UI has a
+two-step `/lots/new` wizard (photo preview + upload, then suggestion/material,
+quantity, unit, location) and a `/my-lots` table with status badges and inline
+edit/remove actions.
 
-Verify: `npx tsc --noEmit`, `npm run lint`, and `npm run build` are clean. With
-the server running, `npm run smoke` covers health, register (including an
-injected `role: "OFFICER"` that must stay USER), duplicate email, login cookie
-flags/expiry, `/api/me` with and without cookie, name/password updates, logout,
-password re-login, and 403 for USER on `/api/officer/stats`. In the browser:
-signed-out `/marketplace` → `/login`; USER `/officer/dashboard` →
-`/marketplace`; signed-in `/login` → home area.
+Verify: `npx tsc --noEmit`, `npm run lint`, `npm run build`, then `npm run
+smoke` with the server running. Smoke now covers auth plus upload auth/type/size
+limits, the stub response, photo serving and traversal rejection, lot creation
+for all three label events, `mine`, owner-only edit/remove, non-available
+conflicts, and removed lots remaining in history. The whole UI path was also
+clicked through in headless Chrome: login → `/lots/new` → photo upload → publish
+→ inline edit → remove.
 
 Gotchas:
 - Prisma is pinned to 6.x. Prisma 7 requires ESM, a custom generated-client
@@ -42,19 +47,25 @@ Gotchas:
 - In this workspace `.env` points at a local PostgreSQL cluster on port 55432
   (the system server on 5432 is not usable by this user). README setup uses
   Docker on 5432 for a normal machine.
+- Lot photos live on local disk in `uploads/` (git-ignored). Abandoned uploads
+  are not cleaned up, and a multi-instance deployment would need object storage.
 - Login/logout use `window.location.replace` so the server-rendered Navbar
   refreshes; plain client navigation would leave stale role links.
-- Session cookies use `secure: true` in production, so test production builds
-  over HTTPS or localhost.
+- `photoPath` is restricted to `/api/uploads/<random>.<ext>`; do not accept
+  external image URLs.
+- Smoke creates lots for a fresh throwaway user each run. Removed smoke lots
+  remain in that user's history by design.
 
 ## Next
 
-T3 — create lot with manual label (FR03, FR04, FR09): lot schema/service,
-`POST /api/lots`, photo upload, `(user)/lots/new` form, `my-lots` list.
+T4 — marketplace search and filters (FR10, FR11): `GET /api/lots` with
+material/status/text filters and pagination, marketplace cards, lot detail.
 
 ## Known issues
 - Marketplace, lot detail, orders, and officer dashboard/users/lots pages are
-  placeholders until T3–T7.
+  still placeholders until T4–T7.
+- The seed creates accounts only; demo lots will be added when the marketplace
+  exists.
 - Auth helper uses a development fallback secret outside production;
   `AUTH_SECRET` is required in production.
 

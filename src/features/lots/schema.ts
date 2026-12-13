@@ -1,0 +1,55 @@
+import { Material } from "@prisma/client";
+import { z } from "zod";
+
+const quantitySchema = z
+  .number({ error: "Enter a quantity" })
+  .positive("Quantity must be greater than 0");
+
+const unitSchema = z
+  .string()
+  .trim()
+  .min(1, "Unit is required")
+  .max(20, "Unit must be 20 characters or fewer")
+  .default("kg");
+
+const locationSchema = z
+  .string()
+  .trim()
+  .min(1, "Location is required")
+  .max(120, "Location must be 120 characters or fewer");
+
+const photoPathSchema = z
+  .string()
+  .regex(
+    /^\/api\/uploads\/[a-z0-9-]+\.(jpe?g|png|webp)$/i,
+    "Photo path is invalid",
+  );
+
+export const createLotSchema = z.object({
+  material: z.enum(Material, { error: "Choose a material" }),
+  quantity: quantitySchema,
+  unit: unitSchema,
+  location: locationSchema,
+  photoPath: photoPathSchema.nullable().optional(),
+  aiLabel: z.enum(Material).nullable().optional(),
+  aiConfidence: z.number().min(0).max(1).nullable().optional(),
+});
+
+export type CreateLotInput = z.infer<typeof createLotSchema>;
+
+export const updateLotSchema = z
+  .object({
+    quantity: quantitySchema.optional(),
+    location: locationSchema.optional(),
+  })
+  .refine(
+    (value) => value.quantity !== undefined || value.location !== undefined,
+    { message: "Nothing to update" },
+  );
+
+export type UpdateLotInput = z.infer<typeof updateLotSchema>;
+
+export const lotIdSchema = z.coerce
+  .number()
+  .int()
+  .positive("Invalid lot id");

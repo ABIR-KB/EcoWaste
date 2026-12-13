@@ -17,6 +17,9 @@ src/app/officer/              dashboard, users, lots (officer-only layout)
 src/app/api/<feature>/...     route.ts files
 src/app/api/health/route.ts   liveness endpoint (implemented in T1)
 src/app/api/me/route.ts       current-user profile (implemented in T2)
+src/app/api/lots/...          listings, own lots, edits/removal (T3)
+src/app/api/classify/route.ts photo upload + classifier stub (T3)
+src/app/api/uploads/[file]/   uploaded photo serving (T3)
 src/features/<feature>/       service.ts, schema.ts, components/
 src/components/ui/            shared primitives
 src/components/layout/        Navbar, OfficerSidebar
@@ -92,15 +95,39 @@ Implemented in T2 with `src/lib/auth.ts` and `src/features/auth/`.
   `officer@ecowaste.test / Officer123!`, `user1@ecowaste.test` and
   `user2@ecowaste.test` / `User1234!`.
 
+## Lots and photos
+
+Implemented in T3 with `src/features/lots/` and `src/features/classifier/`.
+
+- `POST /api/classify` validates an uploaded image (JPG/PNG/WebP, ≤ 5 MB),
+  writes it to `uploads/` with a random name, then calls the classifier stub.
+  The stub returns no label; the user always confirms the material. The lot
+  stores `photoPath` (`/api/uploads/<file>`) plus optional `aiLabel` and
+  `aiConfidence`.
+- `GET /api/uploads/[file]` serves files from `uploads/` after a strict
+  filename check, so traversal is impossible. Photos are public so marketplace
+  cards can show them without an extra session check.
+- Creating a lot and logging `LOT_CREATED` plus exactly one of
+  `LABEL_SET_MANUALLY`, `LABEL_CONFIRMED`, `LABEL_CORRECTED` happen in one
+  transaction.
+- Editing (`quantity`, `location`) and removal are owner-only and only while
+  the lot is `AVAILABLE`. The service uses a conditional `updateMany` and logs
+  `LOT_UPDATED` / `LOT_REMOVED` in the same transaction. Removal sets status
+  `REMOVED`; rows are never hard-deleted.
+- `/lots/new` is a two-step client form (photo upload/preview, then label and
+  details). `/my-lots` lists every status and offers inline edit/remove while
+  available.
+
 ## Feature map
 
 Target routes/pages for the whole project. T1 implements `/api/health`; T2
-implements auth, `/api/me`, and the officer stats endpoint.
+implements auth, `/api/me`, and officer stats; T3 implements lots, uploads and
+the classifier stub.
 
 | Feature | FRs | Service file | Routes | Pages |
 | --- | --- | --- | --- | --- |
 | Auth | FR01, FR02 | `src/features/auth/service.ts` | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/me` | `(auth)/login`, `(auth)/register`, `(user)/profile` |
-| Lots | FR03, FR04, FR09, FR10, FR11 | `src/features/lots/service.ts` | `/api/lots`, `/api/lots/[id]`, `/api/lots/[id]/remove`, `/api/uploads/[file]` | `(user)/marketplace`, `(user)/lots/[id]`, `(user)/lots/new`, `(user)/my-lots` |
+| Lots | FR03, FR04, FR09, FR10, FR11 | `src/features/lots/service.ts` | `/api/lots`, `/api/lots/mine`, `/api/lots/[id]`, `/api/classify`, `/api/uploads/[file]` | `(user)/marketplace`, `(user)/lots/[id]`, `(user)/lots/new`, `(user)/my-lots` |
 | Orders | FR12, FR13, FR14 | `src/features/orders/service.ts` | `/api/orders`, `/api/orders/[id]/confirm`, `/api/orders/[id]/cancel` | `(user)/my-orders`, order actions on lot detail |
 | Events | FR17, FR18, FR19 | `src/features/events/service.ts` | `/api/lots/[id]/events` | Lot timeline on `(user)/lots/[id]` |
 | Admin | FR20 | `src/features/admin/service.ts` | `/api/officer/users`, `/api/officer/lots`, `/api/officer/stats` | `officer/dashboard`, `officer/users`, `officer/lots` |
