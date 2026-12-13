@@ -8,7 +8,7 @@ there is no separate backend.
 ```text
 prisma/schema.prisma          data model, single source of truth
 prisma/migrations/            committed SQL migrations
-prisma/seed.ts                demo accounts (officer + two users)
+prisma/seed.ts                demo accounts (officer + two users) and 15 lots
 uploads/                      lot photos on disk (git-ignored)
 scripts/smoke.mjs             API end-to-end check
 src/app/(auth)/               login, register (redirects signed-in users)
@@ -17,7 +17,7 @@ src/app/officer/              dashboard, users, lots (officer-only layout)
 src/app/api/<feature>/...     route.ts files
 src/app/api/health/route.ts   liveness endpoint (implemented in T1)
 src/app/api/me/route.ts       current-user profile (implemented in T2)
-src/app/api/lots/...          listings, own lots, edits/removal (T3)
+src/app/api/lots/...          listings, own lots, marketplace feed, detail, edits/removal (T3, T4)
 src/app/api/classify/route.ts photo upload + classifier stub (T3)
 src/app/api/uploads/[file]/   uploaded photo serving (T3)
 src/features/<feature>/       service.ts, schema.ts, components/
@@ -118,11 +118,38 @@ Implemented in T3 with `src/features/lots/` and `src/features/classifier/`.
   details). `/my-lots` lists every status and offers inline edit/remove while
   available.
 
+## Marketplace and lot detail
+
+Implemented in T4 with `src/features/lots/service.ts` and
+`src/features/lots/components/`.
+
+- `GET /api/lots` is the marketplace feed. `listLots()` builds a Prisma `where`
+  from `material`, case-insensitive `location`/`q` contains filters (combined
+  with `AND`), and `status` (default `AVAILABLE`). `sort=newest` orders by
+  `createdAt`, `sort=quantity` orders by quantity descending then newest. The
+  page is fetched with `skip`/`take` in one `$transaction` with `count()`, and
+  `pages` is clamped to at least 1. The select projection includes only the
+  seller's `name`, never email or seller id.
+- `GET /api/lots/[id]` selects one lot with the same seller-safe projection plus
+  `sellerId`, `aiLabel`, `aiConfidence` and `updatedAt`. The static
+  `/api/lots/mine` route still wins over the dynamic `[id]` segment.
+- `/marketplace` is a client component (`marketplace-browser`) that calls
+  `apiClient` on mount and whenever applied filters or the page change. The
+  form applies material/location/sort on submit, resets to page 1, and shows
+  loading, error, empty, and no-photo placeholder states. Pagination is
+  client-side Previous/Next over the API's `page`/`pages`.
+- `/lots/[id]` (`lot-detail`) loads the detail endpoint and shows photo,
+  material/status badges, quantity, location, seller, dates, and clearly
+  marked T5 (order) and T6 (timeline) placeholders.
+- The seed adds 15 varied demo lots (11 `AVAILABLE`, 2 `RESERVED`, 2 `SOLD`)
+  across both demo sellers. It is idempotent via `sellerId + material +
+  location`, so re-running the seed does not duplicate lots.
+
 ## Feature map
 
 Target routes/pages for the whole project. T1 implements `/api/health`; T2
 implements auth, `/api/me`, and officer stats; T3 implements lots, uploads and
-the classifier stub.
+the classifier stub; T4 implements the marketplace feed and lot detail.
 
 | Feature | FRs | Service file | Routes | Pages |
 | --- | --- | --- | --- | --- |

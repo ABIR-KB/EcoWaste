@@ -22,7 +22,9 @@ endpoints require a signed-in user.
 | POST | `/api/classify` | signed in | multipart `image` (JPG/PNG/WebP ≤ 5 MB) | `{ photoPath, aiLabel, aiConfidence, stub }` |
 | GET | `/api/uploads/[file]` | public | — | image bytes |
 | POST | `/api/lots` | signed in | `{ material, quantity, unit?, location, photoPath?, aiLabel?, aiConfidence? }` | 201 `{ lot }` |
+| GET | `/api/lots` | signed in | query `material?, location?, q?, status?, sort?, page?, limit?` | `{ items, total, page, pages }` |
 | GET | `/api/lots/mine` | signed in | — | `{ lots }` (newest first) |
+| GET | `/api/lots/[id]` | signed in | — | `{ lot }` (detail with seller) |
 | PATCH | `/api/lots/[id]` | owner, AVAILABLE | `{ quantity?, location? }` | `{ lot }` |
 | DELETE | `/api/lots/[id]` | owner, AVAILABLE | — | `{ lot }` (status `REMOVED`) |
 
@@ -86,6 +88,52 @@ The lot and its history are written in one transaction:
 
 `GET /api/lots/mine` returns the signed-in seller's lots, newest first, in every
 status (including `REMOVED`).
+
+### Marketplace listing
+
+`GET /api/lots` is the signed-in marketplace feed. It returns `AVAILABLE` lots
+by default; pass `status` to list another status. Filters:
+
+- `material` — exact enum match.
+- `location` — case-insensitive substring match, e.g. `?location=riverside`.
+- `q` — free text over `location` only, same case-insensitive substring match.
+  `q` and `location` may be combined (both must match).
+- `sort` — `newest` (default, newest first) or `quantity` (largest quantity
+  first, then newest).
+- `page` — 1-based, default `1`; `limit` — default `12`, maximum `50`.
+
+Invalid or out-of-range values → 400. Empty query values are treated as absent.
+The response is one page plus the total count and page count (`pages` is at least
+1 even when nothing matches):
+
+```json
+{
+  "items": [
+    {
+      "id": 12,
+      "material": "PAPER",
+      "quantity": 55.5,
+      "unit": "kg",
+      "location": "University recycling room",
+      "photoPath": null,
+      "status": "AVAILABLE",
+      "createdAt": "2026-12-13T08:00:00.000Z",
+      "sellerName": "Alex Rivera"
+    }
+  ],
+  "total": 13,
+  "page": 1,
+  "pages": 2
+}
+```
+
+List items expose the seller's name only; the seller's email and id are not
+included.
+
+`GET /api/lots/[id]` returns `{ lot }` for any status. Detail adds `sellerId`,
+`aiLabel`, `aiConfidence` and `updatedAt` to the list fields, still with
+`sellerName` and no email. A missing id → 404. The static `/api/lots/mine` route
+takes precedence over `[id]` and keeps returning the current user's lots.
 
 `PATCH /api/lots/[id]` edits `quantity` and/or `location`. `DELETE
 /api/lots/[id]` sets the status to `REMOVED`; lots are never hard-deleted. Both

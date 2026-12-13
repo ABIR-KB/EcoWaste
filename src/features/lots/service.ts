@@ -1,11 +1,20 @@
-import { EventType, LotStatus, type Lot as PrismaLot } from "@prisma/client";
+import { EventType, LotStatus, type Lot as PrismaLot, type Prisma } from "@prisma/client";
 
 import { MATERIAL_LABELS } from "@/lib/constants";
 import { prisma } from "@/lib/db";
 import { ApiError } from "@/lib/http";
 import { logEvent } from "@/features/events/service";
-import type { CreateLotInput, UpdateLotInput } from "./schema";
-import type { LotView } from "./types";
+import type {
+  CreateLotInput,
+  MarketplaceQueryInput,
+  UpdateLotInput,
+} from "./schema";
+import type {
+  LotDetail,
+  LotView,
+  MarketplaceLot,
+  MarketplaceResult,
+} from "./types";
 
 function toLotView(lot: PrismaLot): LotView {
   return {
@@ -94,6 +103,116 @@ export async function listMyLots(sellerId: number): Promise<LotView[]> {
   });
 
   return lots.map(toLotView);
+}
+
+export async function listLots(
+  input: MarketplaceQueryInput,
+): Promise<MarketplaceResult> {
+  const searchFilters: Prisma.LotWhereInput[] = [];
+
+  if (input.location) {
+    searchFilters.push({
+      location: { contains: input.location, mode: "insensitive" },
+    });
+  }
+
+  if (input.q) {
+    searchFilters.push({
+      location: { contains: input.q, mode: "insensitive" },
+    });
+  }
+
+  const where: Prisma.LotWhereInput = {
+    status: input.status,
+    ...(input.material ? { material: input.material } : {}),
+    ...(searchFilters.length > 0 ? { AND: searchFilters } : {}),
+  };
+
+  const orderBy: Prisma.LotOrderByWithRelationInput[] =
+    input.sort === "quantity"
+      ? [{ quantity: "desc" }, { createdAt: "desc" }, { id: "desc" }]
+      : [{ createdAt: "desc" }, { id: "desc" }];
+
+  const [rows, total] = await prisma.$transaction([
+    prisma.lot.findMany({
+      where,
+      orderBy,
+      skip: (input.page - 1) * input.limit,
+      take: input.limit,
+      select: {
+        id: true,
+        material: true,
+        quantity: true,
+        unit: true,
+        location: true,
+        photoPath: true,
+        status: true,
+        createdAt: true,
+        seller: { select: { name: true } },
+      },
+    }),
+    prisma.lot.count({ where }),
+  ]);
+
+  const items: MarketplaceLot[] = rows.map((row) => ({
+    id: row.id,
+    material: row.material,
+    quantity: row.quantity,
+    unit: row.unit,
+    location: row.location,
+    photoPath: row.photoPath,
+    status: row.status,
+    createdAt: row.createdAt.toISOString(),
+    sellerName: row.seller.name,
+  }));
+
+  return {
+    items,
+    total,
+    page: input.page,
+    pages: Math.max(1, Math.ceil(total / input.limit)),
+  };
+}
+
+export async function getLotDetail(lotId: number): Promise<LotDetail> {
+  const lot = await prisma.lot.findUnique({
+    where: { id: lotId },
+    select: {
+      id: true,
+      material: true,
+      quantity: true,
+      unit: true,
+      location: true,
+      photoPath: true,
+      aiLabel: true,
+      aiConfidence: true,
+      status: true,
+      sellerId: true,
+      createdAt: true,
+      updatedAt: true,
+      seller: { select: { name: true } },
+    },
+  });
+
+  if (!lot) {
+    throw new ApiError(404, "Lot not found");
+  }
+
+  return {
+    id: lot.id,
+    material: lot.material,
+    quantity: lot.quantity,
+    unit: lot.unit,
+    location: lot.location,
+    photoPath: lot.photoPath,
+    aiLabel: lot.aiLabel,
+    aiConfidence: lot.aiConfidence,
+    status: lot.status,
+    sellerId: lot.sellerId,
+    sellerName: lot.seller.name,
+    createdAt: lot.createdAt.toISOString(),
+    updatedAt: lot.updatedAt.toISOString(),
+  };
 }
 
 export async function updateLot(

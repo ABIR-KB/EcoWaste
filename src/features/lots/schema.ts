@@ -1,4 +1,4 @@
-import { Material } from "@prisma/client";
+import { LotStatus, Material } from "@prisma/client";
 import { z } from "zod";
 
 const quantitySchema = z
@@ -17,6 +17,12 @@ const locationSchema = z
   .trim()
   .min(1, "Location is required")
   .max(120, "Location must be 120 characters or fewer");
+
+const searchTextSchema = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  z.string().trim().min(1).max(120).optional(),
+);
 
 const photoPathSchema = z
   .string()
@@ -48,6 +54,18 @@ export const updateLotSchema = z
   );
 
 export type UpdateLotInput = z.infer<typeof updateLotSchema>;
+
+export const marketplaceQuerySchema = z.object({
+  material: z.enum(Material).optional(),
+  location: searchTextSchema,
+  q: searchTextSchema,
+  status: z.enum(LotStatus).default(LotStatus.AVAILABLE),
+  sort: z.enum(["newest", "quantity"]).default("newest"),
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(50).default(12),
+});
+
+export type MarketplaceQueryInput = z.infer<typeof marketplaceQuerySchema>;
 
 export const lotIdSchema = z.coerce
   .number()

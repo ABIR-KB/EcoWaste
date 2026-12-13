@@ -440,12 +440,186 @@ async function checkLots(userCookie) {
   );
 }
 
+async function checkMarketplace(userCookie) {
+  const stamp = Date.now();
+  const marker = `Market Smoke ${stamp}`;
+  const encodedMarker = encodeURIComponent(marker);
+
+  let response = await api("/api/lots");
+  expectStatus(response, 401, "GET /api/lots without cookie → 401");
+
+  const lots = [
+    {
+      material: "PAPER",
+      quantity: 2.5,
+      unit: "kg",
+      location: `${marker} A`,
+    },
+    {
+      material: "PAPER",
+      quantity: 7,
+      unit: "kg",
+      location: `${marker} B`,
+    },
+    {
+      material: "METAL",
+      quantity: 4,
+      unit: "kg",
+      location: `${marker} C`,
+    },
+  ];
+  const lotIds = [];
+
+  for (const [index, lot] of lots.entries()) {
+    response = await api("/api/lots", {
+      method: "POST",
+      cookie: userCookie,
+      body: lot,
+    });
+    expectStatus(response, 201, `POST /api/lots marketplace fixture ${index + 1}`);
+    lotIds.push(response.data.lot.id);
+  }
+
+  response = await api(`/api/lots?q=${encodedMarker}`, { cookie: userCookie });
+  expectStatus(response, 200, "GET /api/lots by q");
+  assert(response.data?.total === 3, "marketplace q filter returned wrong total");
+  assert(response.data?.page === 1, "marketplace default page must be 1");
+  assert(response.data?.pages === 1, "marketplace pages is wrong");
+  assert(response.data?.items?.length === 3, "marketplace q filter lost items");
+  assert(
+    response.data.items.every((lot) => lot.status === "AVAILABLE"),
+    "marketplace must default to AVAILABLE lots",
+  );
+  assert(
+    response.data.items.every((lot) => typeof lot.sellerName === "string"),
+    "marketplace items must include sellerName",
+  );
+  assert(
+    !JSON.stringify(response.data).includes("@"),
+    "marketplace list leaked an email address",
+  );
+
+  response = await api(
+    `/api/lots?q=${encodedMarker}&material=PAPER`,
+    { cookie: userCookie },
+  );
+  expectStatus(response, 200, "GET /api/lots material filter");
+  assert(response.data?.total === 2, "material filter returned wrong total");
+  assert(
+    response.data.items.every((lot) => lot.material === "PAPER"),
+    "material filter returned another material",
+  );
+
+  response = await api(
+    `/api/lots?location=${encodeURIComponent(marker.toLowerCase())}`,
+    { cookie: userCookie },
+  );
+  expectStatus(response, 200, "GET /api/lots location contains (case-insensitive)");
+  assert(
+    response.data?.total === 3,
+    "location filter must be case-insensitive",
+  );
+  assert(
+    response.data.items.every((lot) =>
+      lot.location.toLowerCase().includes(marker.toLowerCase()),
+    ),
+    "location filter returned another location",
+  );
+
+  response = await api(`/api/lots?q=${encodedMarker}&sort=quantity`, {
+    cookie: userCookie,
+  });
+  expectStatus(response, 200, "GET /api/lots sort by quantity");
+  const quantities = response.data.items.map((lot) => lot.quantity);
+  assert(
+    quantities.every((quantity, index) => index === 0 || quantity <= quantities[index - 1]),
+    "quantity sort must be descending",
+  );
+
+  response = await api(`/api/lots?q=${encodedMarker}&limit=2&page=2`, {
+    cookie: userCookie,
+  });
+  expectStatus(response, 200, "GET /api/lots pagination");
+  assert(response.data?.total === 3, "pagination total is wrong");
+  assert(response.data?.page === 2, "pagination page is wrong");
+  assert(response.data?.pages === 2, "pagination page count is wrong");
+  assert(response.data?.items?.length === 1, "pagination returned wrong page size");
+
+  response = await api(`/api/lots?q=${encodedMarker}&sort=oldest`, {
+    cookie: userCookie,
+  });
+  expectStatus(response, 400, "GET /api/lots invalid sort → 400");
+
+  response = await api(`/api/lots?q=${encodedMarker}&limit=0`, {
+    cookie: userCookie,
+  });
+  expectStatus(response, 400, "GET /api/lots invalid limit → 400");
+
+  response = await api("/api/lots?limit=50", { cookie: userCookie });
+  expectStatus(response, 200, "GET /api/lots default status");
+  assert(response.data?.total >= 1, "marketplace has no available lots");
+  assert(
+    response.data.items.every((lot) => lot.status === "AVAILABLE"),
+    "default marketplace listing must exclude non-available lots",
+  );
+
+  response = await api("/api/lots?status=SOLD&limit=50", {
+    cookie: userCookie,
+  });
+  expectStatus(response, 200, "GET /api/lots status=SOLD");
+  assert(response.data?.total >= 1, "seed is missing SOLD lots");
+  assert(
+    response.data.items.every((lot) => lot.status === "SOLD"),
+    "status filter returned another status",
+  );
+
+  response = await api(`/api/lots/${lotIds[0]}`, { cookie: userCookie });
+  expectStatus(response, 200, "GET /api/lots/[id]");
+  assert(
+    typeof response.data?.lot?.sellerName === "string",
+    "lot detail is missing sellerName",
+  );
+  assert(
+    typeof response.data?.lot?.sellerId === "number",
+    "lot detail is missing sellerId",
+  );
+  assert(
+    !JSON.stringify(response.data).includes("@"),
+    "lot detail leaked an email address",
+  );
+
+  response = await api(`/api/lots/${lotIds[0]}`);
+  expectStatus(response, 401, "GET /api/lots/[id] without cookie → 401");
+
+  response = await api("/api/lots/999999999", { cookie: userCookie });
+  expectStatus(response, 404, "GET /api/lots/[id] missing → 404");
+
+  response = await api("/api/lots/mine", { cookie: userCookie });
+  expectStatus(response, 200, "GET /api/lots/mine beside /api/lots/[id]");
+
+  for (const id of lotIds) {
+    response = await api(`/api/lots/${id}`, {
+      method: "DELETE",
+      cookie: userCookie,
+    });
+    expectStatus(response, 200, `DELETE marketplace fixture ${id}`);
+  }
+
+  response = await api(`/api/lots?q=${encodedMarker}`, { cookie: userCookie });
+  expectStatus(response, 200, "GET /api/lots after cleanup");
+  assert(
+    response.data?.total === 0,
+    "removed lots must disappear from the default marketplace",
+  );
+}
+
 async function main() {
   console.log(`Smoke testing ${BASE_URL}\n`);
 
   await checkHealth();
   const { userCookie } = await checkAuth();
   await checkLots(userCookie);
+  await checkMarketplace(userCookie);
 
   // Add one function per feature as the feature ships.
   console.log("\nAll smoke checks passed.");
