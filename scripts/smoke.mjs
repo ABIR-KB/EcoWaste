@@ -45,16 +45,18 @@ async function api(path, { method = "GET", body, cookie } = {}) {
 
 function expectStatus(response, expected, label) {
   if (response.status !== expected) {
+    console.error(`FAIL  ${label}: expected HTTP ${expected}, got ${response.status} — ${JSON.stringify(response.data)}`);
     throw new Error(
-      `${label}: expected HTTP ${expected}, got ${response.status} — ${JSON.stringify(response.data)}`,
+      `${label}: expected HTTP ${expected}, got ${response.status}`,
     );
   }
 
-  console.log(`ok  ${label}`);
+  console.log(`PASS  ${label}`);
 }
 
 function assert(condition, message) {
   if (!condition) {
+    console.error(`FAIL  assert: ${message}`);
     throw new Error(message);
   }
 }
@@ -1384,7 +1386,8 @@ async function checkAdmin() {
 }
 
 async function main() {
-  console.log(`Smoke testing ${BASE_URL}\n`);
+  console.log(`\nSmoke testing ${BASE_URL}\n`);
+  const start = Date.now();
 
   await checkHealth();
   const { userCookie } = await checkAuth();
@@ -1394,11 +1397,11 @@ async function main() {
   await checkTimeline();
   await checkAdmin();
 
-  // Add one function per feature as the feature ships.
-  console.log("\nAll smoke checks passed.");
+  const elapsed = ((Date.now() - start) / 1000).toFixed(1);
+  console.log(`\n✓ All smoke checks passed in ${elapsed}s.`);
 }
 
 main().catch((error) => {
-  console.error("\nSmoke test failed:", error.message);
+  console.error(`\nFAIL  ${error.message}`);
   process.exitCode = 1;
 });

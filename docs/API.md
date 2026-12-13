@@ -269,10 +269,12 @@ maximum 100.
 `LOT_REMOVED` with the officer as actor. Rejects SOLD lots (409) and
 already-removed lots (409). Missing lot → 404; invalid id → 400.
 
-## Officer
+## Officer (legacy)
 
-`GET /api/officer/stats` requires `OFFICER`; a signed-in USER gets 403. It is
-the first protected officer endpoint and backs the T7 dashboard.
+`GET /api/officer/stats` is the original officer stats endpoint and returns a
+short 6-field summary `{ users, activeUsers, lots, availableLots, orders, pendingOrders }`.
+It is preserved for compatibility; prefer `/api/admin/stats` which returns the
+full shape including chart data.
 
 ## Timeline
 

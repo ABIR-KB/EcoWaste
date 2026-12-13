@@ -51,7 +51,7 @@ export function LoginForm({ justRegistered = false }: { justRegistered?: boolean
       </div>
 
       {justRegistered ? (
-        <p className="mt-5 rounded-lg border border-eco-200 bg-eco-50 px-3 py-2 text-sm text-eco-800">
+        <p role="status" className="mt-5 rounded-lg border border-eco-200 bg-eco-50 px-3 py-2 text-sm text-eco-800">
           Account created. Sign in with your new credentials.
         </p>
       ) : null}
