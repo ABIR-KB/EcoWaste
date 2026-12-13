@@ -18,6 +18,7 @@ src/app/api/<feature>/...     route.ts files
 src/app/api/health/route.ts   liveness endpoint (implemented in T1)
 src/app/api/me/route.ts       current-user profile (implemented in T2)
 src/app/api/lots/...          listings, own lots, marketplace feed, detail, edits/removal (T3, T4)
+src/app/api/orders/...        place, list, confirm handover, cancel (T5)
 src/app/api/classify/route.ts photo upload + classifier stub (T3)
 src/app/api/uploads/[file]/   uploaded photo serving (T3)
 src/features/<feature>/       service.ts, schema.ts, components/
@@ -145,11 +146,41 @@ Implemented in T4 with `src/features/lots/service.ts` and
   across both demo sellers. It is idempotent via `sellerId + material +
   location`, so re-running the seed does not duplicate lots.
 
+## Orders and handover
+
+Implemented in T5 with `src/features/orders/`.
+
+- `POST /api/orders` reserves a whole lot. Inside one transaction `placeOrder()`
+  checks the lot and seller, conditionally updates the lot from `AVAILABLE` to
+  `RESERVED` with `updateMany` (`count === 1`), creates a `PENDING` order and
+  logs `ORDER_PLACED`. The conditional update is the only double-order guard:
+  two concurrent buyers cannot both reserve the same lot, and the loser gets
+  409.
+- `PATCH /api/orders/[id]/confirm-handover` is seller-only. It conditionally
+  updates the order from `PENDING` to `COMPLETED` with `completedAt`, moves the
+  lot from `RESERVED` to `SOLD`, and logs `HANDOVER_CONFIRMED` in the same
+  transaction.
+- `PATCH /api/orders/[id]/cancel` accepts the buyer or the seller. It
+  conditionally updates the order from `PENDING` to `CANCELLED`, restores the
+  lot from `RESERVED` to `AVAILABLE`, and logs `ORDER_CANCELLED`.
+- `GET /api/orders/mine?as=buyer|seller` uses `buyerId` or `lot.sellerId` as the
+  filter, newest first. The projection includes a lot summary and only the
+  other party's name, never an email.
+- The lot detail order panel now places orders with a confirmation dialog. It
+  shows explicit messages for the seller's own lot, a reserved lot, a sold lot
+  and a removed listing, and refreshes the lot status on success.
+- `/my-orders` has buyer and seller tabs. Pending buyer orders offer cancel;
+  pending seller orders offer confirm handover and cancel. Actions use confirm
+  dialogs, update the affected card in place and show success/error toasts.
+- Order events use human-readable notes: `Order placed by <name>.`,
+  `Handover confirmed by <name>.`, `Order cancelled by <name>.`
+
 ## Feature map
 
 Target routes/pages for the whole project. T1 implements `/api/health`; T2
 implements auth, `/api/me`, and officer stats; T3 implements lots, uploads and
-the classifier stub; T4 implements the marketplace feed and lot detail.
+the classifier stub; T4 implements the marketplace feed and lot detail; T5
+implements orders and handover.
 
 | Feature | FRs | Service file | Routes | Pages |
 | --- | --- | --- | --- | --- |

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Toast } from "@/components/ui/toast";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import {
   LOT_STATUS_BADGE_COLOURS,
@@ -14,6 +15,7 @@ import {
   MATERIAL_BADGE_COLOURS,
   MATERIAL_LABELS,
 } from "@/lib/constants";
+import type { OrderView } from "@/features/orders/types";
 import type { LotDetail } from "../types";
 
 const dateFormatter = new Intl.DateTimeFormat("en", {
@@ -27,10 +29,22 @@ function formatQuantity(quantity: number) {
     : String(Number(quantity.toFixed(3)));
 }
 
-export function LotDetailView({ lotId }: { lotId: string }) {
+export function LotDetailView({
+  lotId,
+  viewerId,
+}: {
+  lotId: string;
+  viewerId: number;
+}) {
   const [lot, setLot] = useState<LotDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [ordering, setOrdering] = useState(false);
+  const [notice, setNotice] = useState<{
+    variant: "success" | "error";
+    title: string;
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -55,6 +69,46 @@ export function LotDetailView({ lotId }: { lotId: string }) {
       active = false;
     };
   }, [lotId, reloadKey]);
+
+  async function placeOrder() {
+    if (!lot || ordering) return;
+
+    if (
+      !window.confirm(
+        "Reserve this whole lot? The seller will confirm the handover.",
+      )
+    ) {
+      return;
+    }
+
+    setOrdering(true);
+
+    try {
+      const { order } = await apiClient.post<{ order: OrderView }>(
+        "/api/orders",
+        { lotId: lot.id },
+      );
+
+      setLot({ ...lot, status: order.lot.status });
+      setNotice({
+        variant: "success",
+        title: "Order placed",
+        message:
+          "This lot is reserved for you. Track or cancel the order in My orders.",
+      });
+    } catch (caught) {
+      setNotice({
+        variant: "error",
+        title: "Order failed",
+        message:
+          caught instanceof ApiClientError
+            ? caught.message
+            : "Unable to place this order. Please try again.",
+      });
+    } finally {
+      setOrdering(false);
+    }
+  }
 
   if (error) {
     return (
@@ -105,8 +159,30 @@ export function LotDetailView({ lotId }: { lotId: string }) {
     );
   }
 
+  const isOwner = viewerId === lot.sellerId;
+  const orderHeading =
+    isOwner && lot.status === "AVAILABLE"
+      ? "Your listing"
+      : lot.status === "AVAILABLE"
+        ? "Order this lot"
+        : lot.status === "RESERVED"
+          ? "Lot reserved"
+          : lot.status === "SOLD"
+            ? "Lot sold"
+            : "Listing removed";
+
   return (
     <div className="space-y-6">
+      {notice ? (
+        <Toast
+          variant={notice.variant}
+          title={notice.title}
+          onClose={() => setNotice(null)}
+        >
+          {notice.message}
+        </Toast>
+      ) : null}
+
       <Link
         href="/marketplace"
         className="inline-flex items-center gap-1 text-sm font-medium text-stone-600 transition-colors hover:text-eco-700"
@@ -163,7 +239,8 @@ export function LotDetailView({ lotId }: { lotId: string }) {
                 <span className="text-xs text-stone-400">Lot #{lot.id}</span>
               </div>
               <h1 className="mt-3 text-2xl font-semibold tracking-tight text-stone-950">
-                {formatQuantity(lot.quantity)} {lot.unit} available
+                {formatQuantity(lot.quantity)} {lot.unit}
+                {lot.status === "AVAILABLE" ? " available" : ""}
               </h1>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -215,24 +292,68 @@ export function LotDetailView({ lotId }: { lotId: string }) {
 
           <section
             aria-labelledby="order-heading"
-            className="rounded-2xl border border-dashed border-stone-300 bg-white p-5"
+            className="rounded-2xl border border-stone-200 bg-white p-5"
           >
-            <div className="flex flex-wrap items-center gap-2">
-              <h2
-                id="order-heading"
-                className="text-base font-semibold text-stone-900"
-              >
-                Order this lot
-              </h2>
-              <Badge variant="neutral">T5</Badge>
-            </div>
-            <p className="mt-2 text-sm text-stone-500">
-              Reservations, handover confirmation and cancellation are added in
-              T5. This area will hold the order action.
-            </p>
-            <Button type="button" className="mt-4 w-full" disabled>
-              Order — coming in T5
-            </Button>
+            <h2
+              id="order-heading"
+              className="text-base font-semibold text-stone-900"
+            >
+              {orderHeading}
+            </h2>
+
+            {lot.status === "AVAILABLE" ? (
+              isOwner ? (
+                <>
+                  <p className="mt-2 text-sm text-stone-500">
+                    This is your listing, so you cannot order it. Manage it from
+                    My lots.
+                  </p>
+                  <Link
+                    href="/my-lots"
+                    className="mt-4 inline-flex h-10 items-center justify-center rounded-lg border border-stone-300 bg-white px-4 text-sm font-medium text-stone-800 shadow-sm transition-colors hover:border-eco-300 hover:bg-eco-50"
+                  >
+                    Manage in My lots
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <p className="mt-2 text-sm text-stone-500">
+                    This reserves the whole lot. The seller confirms the
+                    handover; you can cancel while the order is pending.
+                  </p>
+                  <Button
+                    type="button"
+                    className="mt-4 w-full"
+                    onClick={() => void placeOrder()}
+                    disabled={ordering}
+                  >
+                    {ordering ? "Placing order…" : "Order this lot"}
+                  </Button>
+                </>
+              )
+            ) : lot.status === "RESERVED" ? (
+              <>
+                <p className="mt-2 text-sm text-stone-500">
+                  {isOwner
+                    ? "A buyer has reserved this lot. Confirm the handover in My orders once you have handed it over."
+                    : "This lot is reserved. If you placed the order, track or cancel it in My orders."}
+                </p>
+                <Link
+                  href="/my-orders"
+                  className="mt-4 inline-flex h-10 items-center justify-center rounded-lg border border-stone-300 bg-white px-4 text-sm font-medium text-stone-800 shadow-sm transition-colors hover:border-eco-300 hover:bg-eco-50"
+                >
+                  Go to My orders
+                </Link>
+              </>
+            ) : lot.status === "SOLD" ? (
+              <p className="mt-2 text-sm text-stone-500">
+                This lot has been sold and the handover is complete.
+              </p>
+            ) : (
+              <p className="mt-2 text-sm text-stone-500">
+                This listing has been removed by the seller.
+              </p>
+            )}
           </section>
         </div>
       </div>

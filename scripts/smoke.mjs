@@ -613,6 +613,287 @@ async function checkMarketplace(userCookie) {
   );
 }
 
+async function checkOrders(outsiderCookie) {
+  const stamp = Date.now();
+  const marker = `Order Smoke ${stamp}`;
+
+  let response = await api("/api/orders", {
+    method: "POST",
+    body: { lotId: 1 },
+  });
+  expectStatus(response, 401, "POST /api/orders without cookie → 401");
+
+  response = await api("/api/orders/mine");
+  expectStatus(response, 401, "GET /api/orders/mine without cookie → 401");
+
+  response = await api("/api/auth/login", {
+    method: "POST",
+    body: { email: "user1@ecowaste.test", password: "User1234!" },
+  });
+  expectStatus(response, 200, "POST /api/auth/login order seller");
+  const sellerCookie = sessionCookieFrom(response, "order seller login");
+
+  response = await api("/api/auth/login", {
+    method: "POST",
+    body: { email: "user2@ecowaste.test", password: "User1234!" },
+  });
+  expectStatus(response, 200, "POST /api/auth/login order buyer");
+  const buyerCookie = sessionCookieFrom(response, "order buyer login");
+
+  response = await api("/api/orders/mine?as=invalid", {
+    cookie: buyerCookie,
+  });
+  expectStatus(response, 400, "GET /api/orders/mine invalid as → 400");
+
+  async function createFixtureLot(suffix, quantity) {
+    const created = await api("/api/lots", {
+      method: "POST",
+      cookie: sellerCookie,
+      body: {
+        material: "PAPER",
+        quantity,
+        unit: "kg",
+        location: `${marker} ${suffix}`,
+      },
+    });
+    expectStatus(created, 201, `POST /api/lots order fixture ${suffix}`);
+
+    return created.data.lot.id;
+  }
+
+  const soldLotId = await createFixtureLot("Sold", 21);
+
+  response = await api("/api/orders", {
+    method: "POST",
+    cookie: sellerCookie,
+    body: { lotId: soldLotId },
+  });
+  expectStatus(response, 403, "POST /api/orders own lot → 403");
+
+  response = await api("/api/orders", {
+    method: "POST",
+    cookie: buyerCookie,
+    body: { lotId: soldLotId },
+  });
+  expectStatus(response, 201, "POST /api/orders happy path");
+  const activeOrder = response.data?.order;
+  assert(activeOrder?.status === "PENDING", "new order must be PENDING");
+  assert(
+    activeOrder?.lot?.status === "RESERVED",
+    "placing an order must reserve the lot",
+  );
+  assert(activeOrder?.completedAt === null, "new order has a completedAt");
+  assert(
+    activeOrder?.otherPartyName === "Alex Rivera",
+    "buyer order is missing the seller name",
+  );
+  assert(
+    !JSON.stringify(response.data).includes("@"),
+    "order response leaked an email address",
+  );
+
+  response = await api("/api/orders", {
+    method: "POST",
+    cookie: buyerCookie,
+    body: { lotId: soldLotId },
+  });
+  expectStatus(response, 409, "POST /api/orders double order → 409");
+
+  response = await api("/api/orders", {
+    method: "POST",
+    cookie: outsiderCookie,
+    body: { lotId: soldLotId },
+  });
+  expectStatus(response, 409, "POST /api/orders reserved by another → 409");
+
+  response = await api("/api/orders/mine", { cookie: buyerCookie });
+  expectStatus(response, 200, "GET /api/orders/mine default buyer");
+  let listed = response.data?.orders?.find(
+    (order) => order.id === activeOrder.id,
+  );
+  assert(listed, "buyer order is missing from GET /api/orders/mine");
+  assert(
+    listed.otherPartyName === "Alex Rivera",
+    "buyer list has the wrong other party",
+  );
+  assert(
+    typeof listed.lot?.location === "string" &&
+      typeof listed.lot?.quantity === "number" &&
+      typeof listed.lot?.material === "string",
+    "order list is missing the lot summary",
+  );
+  assert(
+    !JSON.stringify(response.data).includes("@"),
+    "order list leaked an email address",
+  );
+
+  response = await api("/api/orders/mine?as=seller", {
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 200, "GET /api/orders/mine as seller");
+  listed = response.data?.orders?.find(
+    (order) => order.id === activeOrder.id,
+  );
+  assert(listed, "seller order is missing from GET /api/orders/mine?as=seller");
+  assert(
+    listed.otherPartyName === "Sam Chen",
+    "seller list has the wrong other party",
+  );
+  assert(
+    !JSON.stringify(response.data).includes("@"),
+    "seller order list leaked an email address",
+  );
+
+  response = await api(`/api/orders/${activeOrder.id}/confirm-handover`, {
+    method: "PATCH",
+    cookie: outsiderCookie,
+  });
+  expectStatus(response, 403, "PATCH confirm as outsider → 403");
+
+  response = await api(`/api/orders/${activeOrder.id}/confirm-handover`, {
+    method: "PATCH",
+    cookie: buyerCookie,
+  });
+  expectStatus(response, 403, "PATCH confirm as buyer → 403");
+
+  response = await api(`/api/orders/${activeOrder.id}/confirm-handover`, {
+    method: "PATCH",
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 200, "PATCH confirm handover");
+  assert(
+    response.data?.order?.status === "COMPLETED",
+    "confirm must complete the order",
+  );
+  assert(
+    typeof response.data?.order?.completedAt === "string",
+    "completed order is missing completedAt",
+  );
+  assert(
+    response.data?.order?.lot?.status === "SOLD",
+    "confirm must mark the lot SOLD",
+  );
+  assert(
+    response.data?.order?.otherPartyName === "Sam Chen",
+    "seller confirm returned the wrong other party",
+  );
+
+  response = await api(`/api/orders/${activeOrder.id}/confirm-handover`, {
+    method: "PATCH",
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 409, "PATCH confirm completed order → 409");
+
+  response = await api(`/api/orders/${activeOrder.id}/cancel`, {
+    method: "PATCH",
+    cookie: buyerCookie,
+  });
+  expectStatus(response, 409, "PATCH cancel completed order → 409");
+
+  response = await api(`/api/lots/${soldLotId}`, { cookie: sellerCookie });
+  expectStatus(response, 200, "GET sold lot detail after handover");
+  assert(
+    response.data?.lot?.status === "SOLD",
+    "lot detail did not show SOLD after handover",
+  );
+
+  response = await api("/api/orders/mine", { cookie: buyerCookie });
+  expectStatus(response, 200, "GET /api/orders/mine after completion");
+  listed = response.data?.orders?.find(
+    (order) => order.id === activeOrder.id,
+  );
+  assert(
+    listed?.status === "COMPLETED" && listed?.lot?.status === "SOLD",
+    "buyer list did not update the completed order",
+  );
+
+  const cancelledLotId = await createFixtureLot("Cancelled", 13);
+
+  response = await api("/api/orders", {
+    method: "POST",
+    cookie: buyerCookie,
+    body: { lotId: cancelledLotId },
+  });
+  expectStatus(response, 201, "POST /api/orders cancel fixture");
+  const cancelledOrder = response.data?.order;
+
+  response = await api(`/api/orders/${cancelledOrder.id}/cancel`, {
+    method: "PATCH",
+    cookie: outsiderCookie,
+  });
+  expectStatus(response, 403, "PATCH cancel as outsider → 403");
+
+  response = await api(`/api/orders/${cancelledOrder.id}/cancel`, {
+    method: "PATCH",
+    cookie: buyerCookie,
+  });
+  expectStatus(response, 200, "PATCH cancel as buyer");
+  assert(
+    response.data?.order?.status === "CANCELLED",
+    "cancel must set the order CANCELLED",
+  );
+  assert(
+    response.data?.order?.lot?.status === "AVAILABLE",
+    "buyer cancel must restore the lot to AVAILABLE",
+  );
+
+  response = await api(`/api/lots/${cancelledLotId}`, {
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 200, "GET cancelled lot detail");
+  assert(
+    response.data?.lot?.status === "AVAILABLE",
+    "lot detail did not return to AVAILABLE after buyer cancel",
+  );
+
+  const sellerCancelledLotId = await createFixtureLot("Seller Cancelled", 9);
+
+  response = await api("/api/orders", {
+    method: "POST",
+    cookie: buyerCookie,
+    body: { lotId: sellerCancelledLotId },
+  });
+  expectStatus(response, 201, "POST /api/orders seller-cancel fixture");
+  const sellerCancelledOrder = response.data?.order;
+
+  response = await api(`/api/orders/${sellerCancelledOrder.id}/cancel`, {
+    method: "PATCH",
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 200, "PATCH cancel as seller");
+  assert(
+    response.data?.order?.status === "CANCELLED" &&
+      response.data?.order?.lot?.status === "AVAILABLE",
+    "seller cancel must cancel the order and restore the lot",
+  );
+
+  response = await api("/api/orders/999999999/confirm-handover", {
+    method: "PATCH",
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 404, "PATCH confirm missing order → 404");
+
+  response = await api("/api/orders/999999999/cancel", {
+    method: "PATCH",
+    cookie: buyerCookie,
+  });
+  expectStatus(response, 404, "PATCH cancel missing order → 404");
+
+  for (const lotId of [cancelledLotId, sellerCancelledLotId]) {
+    response = await api(`/api/lots/${lotId}`, {
+      method: "DELETE",
+      cookie: sellerCookie,
+    });
+    expectStatus(response, 200, `DELETE order fixture lot ${lotId}`);
+  }
+
+  response = await api(`/api/lots/${soldLotId}`, {
+    method: "DELETE",
+    cookie: sellerCookie,
+  });
+  expectStatus(response, 409, "DELETE sold order fixture → 409");
+}
+
 async function main() {
   console.log(`Smoke testing ${BASE_URL}\n`);
 
@@ -620,6 +901,7 @@ async function main() {
   const { userCookie } = await checkAuth();
   await checkLots(userCookie);
   await checkMarketplace(userCookie);
+  await checkOrders(userCookie);
 
   // Add one function per feature as the feature ships.
   console.log("\nAll smoke checks passed.");

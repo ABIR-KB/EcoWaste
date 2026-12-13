@@ -27,6 +27,10 @@ endpoints require a signed-in user.
 | GET | `/api/lots/[id]` | signed in | — | `{ lot }` (detail with seller) |
 | PATCH | `/api/lots/[id]` | owner, AVAILABLE | `{ quantity?, location? }` | `{ lot }` |
 | DELETE | `/api/lots/[id]` | owner, AVAILABLE | — | `{ lot }` (status `REMOVED`) |
+| POST | `/api/orders` | signed in, not the seller | `{ lotId }` | 201 `{ order }` (PENDING, lot `RESERVED`) |
+| GET | `/api/orders/mine` | signed in | query `as=buyer\|seller` (default `buyer`) | `{ orders }` |
+| PATCH | `/api/orders/[id]/confirm-handover` | lot seller, PENDING | — | `{ order }` (COMPLETED, lot `SOLD`) |
+| PATCH | `/api/orders/[id]/cancel` | buyer or seller, PENDING | — | `{ order }` (CANCELLED, lot `AVAILABLE`) |
 
 `user` is always the public shape `{ id, name, email, role }`; password hashes
 are never returned.
@@ -158,6 +162,67 @@ require the owner and an `AVAILABLE` lot: another seller → 403, a missing lot 
   "updatedAt": "2026-12-13T08:00:00.000Z"
 }
 ```
+
+## Orders
+
+Orders are always for a whole lot. Only one order can reserve a lot at a time.
+
+`POST /api/orders` takes `{ "lotId": 12 }`. The lot must exist and be
+`AVAILABLE`; the buyer cannot be the seller. In one transaction the service:
+
+1. conditionally updates the lot from `AVAILABLE` to `RESERVED` with
+   `updateMany` and requires `count === 1`,
+2. creates the order with status `PENDING`,
+3. logs `ORDER_PLACED` with the note `Order placed by <buyer name>.`
+
+A missing lot → 404, ordering your own lot → 403, and a lot that is already
+reserved/sold/removed → 409. The conditional update is the double-order guard:
+if two buyers race, only one update returns `count === 1`; the other request
+gets 409. Response status is 201.
+
+`PATCH /api/orders/[id]/confirm-handover` is seller-only and only for a
+`PENDING` order. It sets `COMPLETED`, records `completedAt`, changes the lot
+from `RESERVED` to `SOLD`, and logs `HANDOVER_CONFIRMED` with the note
+`Handover confirmed by <seller name>.` A non-seller → 403; a non-pending order
+or a lot that is not reserved → 409; a missing order → 404.
+
+`PATCH /api/orders/[id]/cancel` is allowed for the buyer or the lot's seller
+and only while the order is `PENDING`. It sets `CANCELLED`, restores the lot to
+`AVAILABLE`, and logs `ORDER_CANCELLED` with the note
+`Order cancelled by <actor name>.` Anyone else → 403; a non-pending order → 409;
+a missing order → 404.
+
+`GET /api/orders/mine?as=buyer` lists orders the signed-in user placed;
+`as=seller` lists orders for lots they sell. Both are newest first. The default
+is `buyer`; any other value → 400. Each order includes a lot summary and the
+name of the other party only (seller name for buyers, buyer name for sellers);
+emails are never included.
+
+```json
+{
+  "orders": [
+    {
+      "id": 5,
+      "status": "PENDING",
+      "createdAt": "2026-12-13T09:00:00.000Z",
+      "completedAt": null,
+      "otherPartyName": "Alex Rivera",
+      "lot": {
+        "id": 12,
+        "material": "PAPER",
+        "quantity": 55.5,
+        "unit": "kg",
+        "location": "University recycling room",
+        "photoPath": null,
+        "status": "RESERVED"
+      }
+    }
+  ]
+}
+```
+
+`POST /api/orders`, confirm and cancel all return `{ order }` in the same shape,
+with the caller's `otherPartyName`.
 
 ## Officer
 
