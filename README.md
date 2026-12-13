@@ -163,4 +163,45 @@ confirm or override the suggestion in the create-lot form.
   deployment would need object storage (S3, etc.) instead.
 - Architecture decisions, full API reference, and task progress are in `docs/`.
 - See `AGENTS.md` for the layering rules and definition of done.
-# EcoWaste
+
+## Electron officer console
+
+`desktop/` is a minimal Electron wrapper that opens the officer area in a
+dedicated desktop window. It does not duplicate any Next.js code — it simply
+loads the running web server.
+
+**Setup** (run once, inside `desktop/`):
+
+```bash
+cd desktop
+npm install
+```
+
+**Run** (the Next.js server must already be running):
+
+```bash
+# Terminal 1 — start the web server
+npm run dev          # or: npm run build && npm start
+
+# Terminal 2 — launch the desktop app
+cd desktop
+npm start
+```
+
+The window opens at `http://localhost:3000/officer/dashboard` by default.
+To point it at a different host set `APP_URL` before launching:
+
+```bash
+APP_URL=http://192.168.1.10:3000 npm start
+```
+
+The app menu has three sections:
+
+- **View** — navigate to Dashboard / Users / Lots (Cmd/Ctrl+1/2/3), reload,
+  force-reload, and toggle DevTools.
+- **Window** — minimise, zoom, close.
+- **Help** — open the officer dashboard or the API health check in the system
+  browser.
+
+If the server is unreachable when the window opens, an inline error page with
+a Retry button is shown instead of a blank white screen.

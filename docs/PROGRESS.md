@@ -11,11 +11,46 @@ Update at the end of every task. Status: todo | in-progress | done
 | T6 | Lot history and timeline | FR17, FR18, FR19 | done |
 | T7 | Officer dashboard and admin | FR20 | done |
 | T8 | Hardening, smoke test, README | - | done |
-| T9 | Optional: Electron wrapper for officer area | - | todo |
+| T9 | Optional: Electron wrapper for officer area | - | done |
 
 ## Last note
 
-T8 complete. Hardening, seed improvements, and documentation pass.
+T9 complete. Electron officer console added at `desktop/`.
+
+`desktop/package.json` declares Electron ^45 as a dev dependency and exposes
+one script: `npm start`. `desktop/main.js` is the entire app — 115 lines, no
+duplication of Next.js code. It:
+
+- Opens a 1280×820 `BrowserWindow` (min 800×600) titled
+  "EcoWaste Officer Console". The title is frozen via `page-title-updated` so
+  individual pages cannot overwrite it.
+- Loads `${APP_URL}/officer/dashboard` on start, where `APP_URL` defaults to
+  `http://localhost:3000` and can be overridden via the `APP_URL` environment
+  variable.
+- Shows a friendly inline HTML error page with a Retry button when the server
+  is unreachable at launch, rather than a blank window.
+- Builds a menu with three sections: **View** (Dashboard/Users/Lots shortcuts,
+  reload, DevTools), **Window** (minimise/zoom/close), **Help** (open in browser,
+  API health check). macOS gets a standard app menu prepended automatically.
+- `desktop/node_modules` is git-ignored via the root `.gitignore`.
+- README.md updated with setup + run instructions and `APP_URL` override docs.
+
+Verify: `cd desktop && npm install && npm start` (with the Next.js server
+running) opens the window at `/officer/dashboard`. Stopping the Next.js server
+before launching shows the error page. `Cmd/Ctrl+1/2/3` navigates between the
+three officer pages.
+
+Gotchas:
+- The desktop app has no authentication of its own; it relies entirely on the
+  browser session cookie set by the Next.js login page.
+- `nodeIntegration: false` and `contextIsolation: true` are kept as defaults —
+  no Node APIs are exposed to the renderer.
+- On Linux the window close button quits the app; on macOS the app stays in the
+  dock until Cmd+Q (standard macOS behaviour).
+
+## Next
+
+All tasks complete.
 
 **Seed improvements:**
 - Added a 4th demo user: `user3@ecowaste.test` / `User1234!` (Jordan Lee).

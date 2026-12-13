@@ -45,3 +45,6 @@ uploads/*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Electron desktop wrapper dependencies
+/desktop/node_modules
