@@ -47,6 +47,18 @@ Prerequisites: Node.js 22+, npm, and PostgreSQL (Docker is the quickest option).
 Open <http://localhost:3000>. The API health check is at
 <http://localhost:3000/api/health>.
 
+## Demo accounts
+
+Created by `npm run db:seed`:
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Officer | `officer@ecowaste.test` | `Officer123!` |
+| User | `user1@ecowaste.test` | `User1234!` |
+| User | `user2@ecowaste.test` | `User1234!` |
+
+Public registration creates USER accounts only; officers come from the seed.
+
 ## Scripts
 
 | Command | Purpose |

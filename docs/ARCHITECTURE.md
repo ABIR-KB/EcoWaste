@@ -8,14 +8,15 @@ there is no separate backend.
 ```text
 prisma/schema.prisma          data model, single source of truth
 prisma/migrations/            committed SQL migrations
-prisma/seed.ts                demo data (placeholder until T2/T3)
+prisma/seed.ts                demo accounts (officer + two users)
 uploads/                      lot photos on disk (git-ignored)
 scripts/smoke.mjs             API end-to-end check
-src/app/(auth)/               login, register
+src/app/(auth)/               login, register (redirects signed-in users)
 src/app/(user)/               marketplace, lots/[id], lots/new, my-lots, my-orders, profile
 src/app/officer/              dashboard, users, lots (officer-only layout)
 src/app/api/<feature>/...     route.ts files
 src/app/api/health/route.ts   liveness endpoint (implemented in T1)
+src/app/api/me/route.ts       current-user profile (implemented in T2)
 src/features/<feature>/       service.ts, schema.ts, components/
 src/components/ui/            shared primitives
 src/components/layout/        Navbar, OfficerSidebar
@@ -70,13 +71,35 @@ Rules:
 Enums live only in the Prisma schema and are imported from `@prisma/client`.
 The generated client is a singleton in `src/lib/db.ts`.
 
+## Auth and roles
+
+Implemented in T2 with `src/lib/auth.ts` and `src/features/auth/`.
+
+- Login verifies the bcrypt hash, rejects inactive accounts, and signs a 1-day
+  HS256 JWT (`sub` = user id, `role`) with jose. The token lives only in the
+  `ecowaste_session` httpOnly, SameSite=Lax cookie.
+- `getSession()` verifies the JWT and returns `{ userId, role }` or `null`.
+  `requireAuth()` throws 401; `requireRole()` throws 401/403. Routes use these
+  helpers; checked-in user data is re-read from the database by the service.
+- Pages are guarded in server layouts: `(user)/layout.tsx` redirects signed-out
+  visitors to `/login`; `officer/layout.tsx` also redirects non-officers to
+  `/marketplace`. `(auth)/layout.tsx` sends signed-in users to their home area.
+  There is no middleware.
+- Login redirects USER to `/marketplace` and OFFICER to `/officer/dashboard`.
+  The Navbar is a server component: it reads the session and shows public,
+  user, or officer links plus the logout button.
+- Public registration always creates USER. Seed accounts:
+  `officer@ecowaste.test / Officer123!`, `user1@ecowaste.test` and
+  `user2@ecowaste.test` / `User1234!`.
+
 ## Feature map
 
-Target routes/pages for the whole project; T1 implements only `/api/health`.
+Target routes/pages for the whole project. T1 implements `/api/health`; T2
+implements auth, `/api/me`, and the officer stats endpoint.
 
 | Feature | FRs | Service file | Routes | Pages |
 | --- | --- | --- | --- | --- |
-| Auth | FR01, FR02 | `src/features/auth/service.ts` | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/me` | `(auth)/login`, `(auth)/register`, `(user)/profile` |
+| Auth | FR01, FR02 | `src/features/auth/service.ts` | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/me` | `(auth)/login`, `(auth)/register`, `(user)/profile` |
 | Lots | FR03, FR04, FR09, FR10, FR11 | `src/features/lots/service.ts` | `/api/lots`, `/api/lots/[id]`, `/api/lots/[id]/remove`, `/api/uploads/[file]` | `(user)/marketplace`, `(user)/lots/[id]`, `(user)/lots/new`, `(user)/my-lots` |
 | Orders | FR12, FR13, FR14 | `src/features/orders/service.ts` | `/api/orders`, `/api/orders/[id]/confirm`, `/api/orders/[id]/cancel` | `(user)/my-orders`, order actions on lot detail |
 | Events | FR17, FR18, FR19 | `src/features/events/service.ts` | `/api/lots/[id]/events` | Lot timeline on `(user)/lots/[id]` |

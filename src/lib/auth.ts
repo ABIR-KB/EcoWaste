@@ -5,7 +5,7 @@ import { jwtVerify, SignJWT } from "jose";
 import { ApiError } from "@/lib/http";
 
 export const SESSION_COOKIE = "ecowaste_session";
-const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
+const SESSION_MAX_AGE = 60 * 60 * 24;
 
 export type Session = {
   userId: number;
@@ -30,7 +30,7 @@ export async function signSession(session: Session): Promise<string> {
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(String(session.userId))
     .setIssuedAt()
-    .setExpirationTime("7d")
+    .setExpirationTime("1d")
     .sign(secret());
 
   const store = await cookies();

@@ -133,7 +133,10 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="border-y border-stone-200 bg-white py-16">
+      <section
+        id="how-it-works"
+        className="border-y border-stone-200 bg-white py-16"
+      >
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="max-w-2xl">
             <p className="text-sm font-semibold tracking-wide text-eco-700 uppercase">

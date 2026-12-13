@@ -1,13 +1,53 @@
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, Role } from "@prisma/client";
+import { hash } from "bcryptjs";
 
 const prisma = new PrismaClient();
 
-async function main() {
-  const userCount = await prisma.user.count();
+const demoUsers = [
+  {
+    name: "Officer Dana Brooks",
+    email: "officer@ecowaste.test",
+    password: "Officer123!",
+    role: Role.OFFICER,
+  },
+  {
+    name: "Alex Rivera",
+    email: "user1@ecowaste.test",
+    password: "User1234!",
+    role: Role.USER,
+  },
+  {
+    name: "Sam Chen",
+    email: "user2@ecowaste.test",
+    password: "User1234!",
+    role: Role.USER,
+  },
+] as const;
 
-  console.log(
-    `Seed placeholder: database is reachable (${userCount} users). Demo accounts and lots arrive with T2/T3.`,
-  );
+async function main() {
+  for (const account of demoUsers) {
+    const passwordHash = await hash(account.password, 10);
+
+    await prisma.user.upsert({
+      where: { email: account.email },
+      update: {
+        name: account.name,
+        passwordHash,
+        role: account.role,
+        isActive: true,
+      },
+      create: {
+        name: account.name,
+        email: account.email,
+        passwordHash,
+        role: account.role,
+      },
+    });
+
+    console.log(`seeded ${account.role.toLowerCase()}: ${account.email}`);
+  }
+
+  console.log("Demo passwords: Officer123! (officer), User1234! (users)");
 }
 
 main()
