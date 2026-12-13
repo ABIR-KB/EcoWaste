@@ -163,3 +163,4 @@ confirm or override the suggestion in the create-lot form.
   deployment would need object storage (S3, etc.) instead.
 - Architecture decisions, full API reference, and task progress are in `docs/`.
 - See `AGENTS.md` for the layering rules and definition of done.
+# EcoWaste
