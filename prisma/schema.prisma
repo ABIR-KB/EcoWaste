@@ -1,0 +1,107 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  OFFICER
+}
+
+enum Material {
+  PLASTIC
+  PAPER
+  CARDBOARD
+  METAL
+  GLASS
+  OTHER
+}
+
+enum LotStatus {
+  AVAILABLE
+  RESERVED
+  SOLD
+  REMOVED
+}
+
+enum OrderStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum EventType {
+  LOT_CREATED
+  LABEL_CONFIRMED
+  LABEL_CORRECTED
+  LABEL_SET_MANUALLY
+  LOT_UPDATED
+  LOT_REMOVED
+  ORDER_PLACED
+  HANDOVER_CONFIRMED
+  ORDER_CANCELLED
+}
+
+model User {
+  id           Int        @id @default(autoincrement())
+  name         String
+  email        String     @unique
+  passwordHash String
+  role         Role       @default(USER)
+  isActive     Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  lots         Lot[]      @relation("LotSeller")
+  orders       Order[]    @relation("OrderBuyer")
+  events       LotEvent[] @relation("EventActor")
+}
+
+model Lot {
+  id           Int        @id @default(autoincrement())
+  sellerId     Int
+  seller       User       @relation("LotSeller", fields: [sellerId], references: [id])
+  material     Material
+  quantity     Float
+  unit         String     @default("kg")
+  location     String
+  photoPath    String?
+  aiLabel      Material?
+  aiConfidence Float?
+  status       LotStatus  @default(AVAILABLE)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  orders       Order[]
+  events       LotEvent[]
+
+  @@index([material])
+  @@index([status])
+}
+
+model Order {
+  id          Int         @id @default(autoincrement())
+  lotId       Int
+  lot         Lot         @relation(fields: [lotId], references: [id])
+  buyerId     Int
+  buyer       User        @relation("OrderBuyer", fields: [buyerId], references: [id])
+  status      OrderStatus @default(PENDING)
+  createdAt   DateTime    @default(now())
+  completedAt DateTime?
+
+  @@index([lotId])
+}
+
+model LotEvent {
+  id        Int       @id @default(autoincrement())
+  lotId     Int
+  lot       Lot       @relation(fields: [lotId], references: [id])
+  type      EventType
+  actorId   Int
+  actor     User      @relation("EventActor", fields: [actorId], references: [id])
+  note      String
+  createdAt DateTime  @default(now())
+
+  @@index([lotId])
+}
