@@ -19,8 +19,8 @@ endpoints require a signed-in user.
 | GET | `/api/me` | signed in | — | `{ user }` |
 | PATCH | `/api/me` | signed in | `{ name?, currentPassword?, newPassword? }` | `{ user }` |
 | GET | `/api/officer/stats` | OFFICER | — | `{ users, activeUsers, lots, availableLots, orders, pendingOrders }` |
-| POST | `/api/classify` | signed in | multipart `image` (JPG/PNG/WebP ≤ 5 MB) | `{ photoPath, aiLabel, aiConfidence, stub }` |
-| GET | `/api/uploads/[file]` | public | — | image bytes |
+| POST | `/api/classify` | signed in | multipart `image` (JPG/PNG/WebP ≤ 4 MB) | `{ photoPath, aiLabel, aiConfidence, stub }` |
+| GET | `/api/uploads/[id]` | public | — | image bytes |
 | POST | `/api/lots` | signed in | `{ material, quantity, unit?, location, photoPath?, aiLabel?, aiConfidence? }` | 201 `{ lot }` |
 | GET | `/api/lots` | signed in | query `material?, location?, q?, status?, sort?, page?, limit?` | `{ items, total, page, pages }` |
 | GET | `/api/lots/mine` | signed in | — | `{ lots }` (newest first) |
@@ -70,16 +70,15 @@ here.
 ## Classifier and uploads
 
 `POST /api/classify` accepts `multipart/form-data` with one `image` field.
-JPG, PNG and WebP are accepted up to 5 MB; anything else → 400. The file is
-saved under `uploads/` with a random name and the classifier stub is called.
-The response always has `aiLabel: null`, `aiConfidence: 0` and `stub: true` in
-this project; `photoPath` is the public path `/api/uploads/<file>` to store on a
-lot.
+JPG, PNG and WebP are accepted up to 4 MB; anything else → 400. The bytes are
+stored in a `Photo` row and the classifier stub is called. The response always
+has `aiLabel: null`, `aiConfidence: 0` and `stub: true` in this project;
+`photoPath` is the public path `/api/uploads/<id>` to store on a lot.
 
-`GET /api/uploads/[file]` serves uploaded images publicly with the correct
-`Content-Type` and an immutable cache header. File names are validated against
-a strict pattern; missing or unsafe names → 404. Abandoned uploads are not
-cleaned up automatically.
+`GET /api/uploads/[id]` serves the image bytes from the database with the
+stored `Content-Type` and
+`Cache-Control: public, max-age=31536000, immutable`. Missing or unsafe ids →
+404. Abandoned photos are not cleaned up automatically.
 
 ## Lots
 
@@ -160,7 +159,7 @@ require the owner and an `AVAILABLE` lot: another seller → 403, a missing lot 
   "quantity": 25,
   "unit": "kg",
   "location": "Greenfield community yard",
-  "photoPath": "/api/uploads/4f1c….png",
+  "photoPath": "/api/uploads/clh0exampleid",
   "aiLabel": null,
   "aiConfidence": 0,
   "status": "AVAILABLE",

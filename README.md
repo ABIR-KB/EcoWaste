@@ -25,7 +25,8 @@ Prerequisites: Node.js 22+, npm, and PostgreSQL (Docker is the quickest option).
      -p 5432:5432 -d postgres:16-alpine
    ```
 
-2. Create your environment file and set a real `AUTH_SECRET`:
+2. Create your environment file and set a real `AUTH_SECRET`. Locally,
+   `DIRECT_URL` can match `DATABASE_URL`.
 
    ```bash
    cp .env.example .env
@@ -60,6 +61,30 @@ Prerequisites: Node.js 22+, npm, and PostgreSQL (Docker is the quickest option).
    npm run build
    npm start
    ```
+
+## Deploy (Vercel + Neon)
+
+Photos live in PostgreSQL (`Photo` rows), so the app has no local-disk
+dependency and can run on Vercel's serverless filesystem.
+
+1. Create a Neon project. Use the **pooled** connection string as
+   `DATABASE_URL` (the host usually contains `-pooler`) and the **direct**
+   connection string as `DIRECT_URL` (no `-pooler`). Prisma migrations need
+   `DIRECT_URL`.
+2. Generate a long random `AUTH_SECRET`. Production refuses to start without
+   it (or `JWT_SECRET`) and sets the session cookie `Secure`.
+3. Import this repo into Vercel. Set `DATABASE_URL`, `DIRECT_URL`, and
+   `AUTH_SECRET` in the project environment. `npm install` runs
+   `prisma generate` via `postinstall`.
+4. Apply migrations to Neon once (from your machine or a one-off command),
+   then seed if you want demo accounts:
+
+   ```bash
+   npx prisma migrate deploy
+   npm run db:seed
+   ```
+
+5. Deploy. The default build script is `prisma generate && next build`.
 
 ## Demo accounts
 
@@ -131,7 +156,6 @@ src/
     api-client.ts     browser fetch wrapper (apiClient.get/post/patch/delete)
     constants.ts      display labels and badge colours for all enums
 
-uploads/              lot photos on disk (git-ignored)
 docs/                 ARCHITECTURE.md, API.md, PROGRESS.md
 ```
 
@@ -152,15 +176,17 @@ export async function classify(imagePath: string): Promise<{
 }>;
 ```
 
-The photo is already saved to `uploads/` before `classify()` is called.
-Return a `Material` enum value and a 0–1 confidence score; the user can
-confirm or override the suggestion in the create-lot form.
+The photo is already stored as a `Photo` row before `classify()` is called
+(`imagePath` is `/api/uploads/<id>`). Return a `Material` enum value and a
+0–1 confidence score; the user can confirm or override the suggestion in the
+create-lot form.
 
 ## Notes
 
 - Never commit `.env`; keep `.env.example` current.
-- Lot photos are stored in `uploads/` (git-ignored). A multi-instance
-  deployment would need object storage (S3, etc.) instead.
+- Lot photos are stored as `Photo` rows in PostgreSQL and served from
+  `/api/uploads/<id>`. Max upload size is 4 MB (under Vercel's 4.5 MB body
+  limit).
 - Architecture decisions, full API reference, and task progress are in `docs/`.
 - See `AGENTS.md` for the layering rules and definition of done.
 

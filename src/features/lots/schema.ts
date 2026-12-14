@@ -26,10 +26,7 @@ const searchTextSchema = z.preprocess(
 
 const photoPathSchema = z
   .string()
-  .regex(
-    /^\/api\/uploads\/[a-z0-9-]+\.(jpe?g|png|webp)$/i,
-    "Photo path is invalid",
-  );
+  .regex(/^\/api\/uploads\/[a-z0-9]+$/i, "Photo path is invalid");
 
 export const createLotSchema = z.object({
   material: z.enum(Material, { error: "Choose a material" }),

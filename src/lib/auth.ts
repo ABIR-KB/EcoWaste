@@ -6,6 +6,13 @@ import { ApiError } from "@/lib/http";
 
 export const SESSION_COOKIE = "ecowaste_session";
 const SESSION_MAX_AGE = 60 * 60 * 24;
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
+const SESSION_SECRET =
+  process.env.AUTH_SECRET ?? process.env.JWT_SECRET;
+
+if (IS_PRODUCTION && !SESSION_SECRET) {
+  throw new Error("AUTH_SECRET (or JWT_SECRET) must be set in production");
+}
 
 export type Session = {
   userId: number;
@@ -13,14 +20,8 @@ export type Session = {
 };
 
 function secret(): Uint8Array {
-  const value = process.env.AUTH_SECRET;
-
-  if (!value && process.env.NODE_ENV === "production") {
-    throw new Error("AUTH_SECRET must be set in production");
-  }
-
   return new TextEncoder().encode(
-    value ?? "ecowaste-development-secret-change-me",
+    SESSION_SECRET ?? "ecowaste-development-secret-change-me",
   );
 }
 
@@ -37,7 +38,7 @@ export async function signSession(session: Session): Promise<string> {
   store.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: IS_PRODUCTION,
     path: "/",
     maxAge: SESSION_MAX_AGE,
   });
@@ -100,7 +101,7 @@ export async function clearSession(): Promise<void> {
   store.set(SESSION_COOKIE, "", {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: IS_PRODUCTION,
     path: "/",
     maxAge: 0,
   });

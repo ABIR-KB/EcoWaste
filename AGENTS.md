@@ -20,7 +20,7 @@ Page/Component -> src/lib/api-client.ts -> src/app/api/**/route.ts -> src/featur
 ## Folder map (fixed names, do not invent new ones)
 prisma/schema.prisma          data model, single source of truth
 prisma/seed.ts                demo data
-uploads/                      lot photos on disk (git-ignored), served by /api/uploads/[file]
+src/app/api/uploads/[id]/     lot photos from Photo rows in PostgreSQL
 scripts/smoke.mjs             API end-to-end check, one function per feature
 src/app/(auth)/               login, register
 src/app/(user)/               marketplace, lots/[id], lots/new, my-lots, my-orders, profile

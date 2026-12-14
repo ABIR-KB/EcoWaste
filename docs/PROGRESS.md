@@ -12,8 +12,34 @@ Update at the end of every task. Status: todo | in-progress | done
 | T7 | Officer dashboard and admin | FR20 | done |
 | T8 | Hardening, smoke test, README | - | done |
 | T9 | Optional: Electron wrapper for officer area | - | done |
+| T10 | Production readiness (Vercel + Neon) | - | done |
 
 ## Last note
+
+T10 complete. Production readiness for Vercel + Neon.
+
+- Photos are stored as `Photo` rows (`id`, `data` Bytes, `mimeType`,
+  `createdAt`) instead of files in `uploads/`. `POST /api/classify` writes the
+  row and returns `photoPath` `/api/uploads/<id>`. `GET /api/uploads/[id]`
+  reads from the database with the stored Content-Type and
+  `Cache-Control: public, max-age=31536000, immutable`. Max upload size is
+  4 MB (validation + create-lot UI copy).
+- Prisma datasource has `directUrl = env("DIRECT_URL")`. `.env.example`
+  documents it. `package.json` has `"postinstall": "prisma generate"`.
+- Session cookie `Secure` is production-only. Missing `AUTH_SECRET` or
+  `JWT_SECRET` throws at module load in production.
+- Seed does not reference disk files. Local `uploads/` is gone.
+
+Verify: `npx tsc --noEmit`, `npm run lint`, `npm run build`, upload a photo
+on `/lots/new` and confirm it displays, `npm run smoke`.
+
+Gotchas:
+- Neon: pooled URL → `DATABASE_URL`, direct URL → `DIRECT_URL`. Locally they
+  can be the same.
+- Vercel request bodies cap at 4.5 MB; keep uploads at 4 MB.
+- Abandoned `Photo` rows are not garbage-collected.
+
+## Previous note (T9)
 
 T9 complete. Electron officer console added at `desktop/`.
 
@@ -50,7 +76,8 @@ Gotchas:
 
 ## Next
 
-All tasks complete.
+Deploy to Vercel with a Neon database (`DATABASE_URL`, `DIRECT_URL`,
+`AUTH_SECRET`). Run `npx prisma migrate deploy` against Neon.
 
 **Seed improvements:**
 - Added a 4th demo user: `user3@ecowaste.test` / `User1234!` (Jordan Lee).
@@ -99,17 +126,11 @@ Gotchas:
   `setState` synchronously in the effect body; components use `null`-initial
   state for loading, following the established codebase pattern.
 
-## Next
-
-T9 (optional) — Electron wrapper for the officer area. Skip unless explicitly
-requested.
-
 ## Known issues
 - Auth helper uses a development fallback secret outside production;
-  `AUTH_SECRET` must be set in production.
-- Abandoned photo uploads in `uploads/` are not cleaned up automatically.
-- Seed lots have no photos (placeholder UI exercised); no photo clean-up
-  script exists.
+  `AUTH_SECRET` (or `JWT_SECRET`) must be set in production.
+- Abandoned `Photo` rows are not cleaned up automatically.
+- Seed lots have no photos (placeholder UI exercised).
 
 ## Dependencies added
 - `@prisma/client` 6.19.3 + `prisma` 6.19.3 — ORM and migrations

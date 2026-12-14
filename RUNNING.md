@@ -160,9 +160,9 @@ SMOKE_BASE_URL=http://your-host:3000 npm run smoke
 
 ### `AUTH_SECRET` warning in production
 
-The app falls back to a hardcoded development secret when `AUTH_SECRET` is
-unset. Set a real value before any public deployment — otherwise sessions from
-different server restarts will be invalidated.
+Production throws at startup if `AUTH_SECRET` (or `JWT_SECRET`) is missing.
+Development still falls back to a hardcoded secret. Set a real value before
+any public deployment.
 
 ### Port 3000 already in use
 
@@ -185,10 +185,8 @@ npm run db:migrate    # applies new migrations and regenerates
 
 ### Photo uploads not persisting
 
-Uploaded photos are saved to `uploads/` (git-ignored, local disk only). They
-are served from `/api/uploads/[file]`. In a multi-instance deployment replace
-this with object storage (S3, Cloudflare R2, etc.) and update
-`src/app/api/uploads/[file]/route.ts` and `src/app/api/classify/route.ts`.
+Uploaded photos are stored in PostgreSQL (`Photo`) and served from
+`/api/uploads/[id]`. If a photo 404s after a database reset, re-upload it.
 
 ---
 

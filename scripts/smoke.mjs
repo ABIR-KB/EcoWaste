@@ -243,7 +243,7 @@ async function checkLots(userCookie) {
   form = new FormData();
   form.append(
     "image",
-    new Blob([Buffer.alloc(5 * 1024 * 1024 + 1)], { type: "image/png" }),
+    new Blob([Buffer.alloc(4 * 1024 * 1024 + 1)], { type: "image/png" }),
     "too-large.png",
   );
 
@@ -252,7 +252,7 @@ async function checkLots(userCookie) {
     body: form,
     cookie: userCookie,
   });
-  expectStatus(response, 400, "POST /api/classify over 5 MB → 400");
+  expectStatus(response, 400, "POST /api/classify over 4 MB → 400");
 
   form = new FormData();
   form.append("image", new Blob([PNG_PIXEL], { type: "image/png" }), "pixel.png");
@@ -278,6 +278,11 @@ async function checkLots(userCookie) {
   assert(
     photo.headers.get("content-type") === "image/png",
     "uploaded photo has the wrong content type",
+  );
+  assert(
+    photo.headers.get("cache-control") ===
+      "public, max-age=31536000, immutable",
+    "uploaded photo is missing the immutable cache header",
   );
   const photoBytes = Buffer.from(await photo.arrayBuffer());
   assert(photoBytes.equals(PNG_PIXEL), "uploaded photo bytes changed");

@@ -14,7 +14,7 @@ import { MATERIAL_LABELS, MATERIAL_OPTIONS } from "@/lib/constants";
 import type { ClassifyResponse } from "@/features/classifier/types";
 import type { LotView } from "../types";
 
-const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 const ACCEPTED_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 type Suggestion = {
@@ -102,7 +102,7 @@ export function CreateLotForm() {
     }
 
     if (file.size > MAX_PHOTO_BYTES) {
-      setPhotoError("Image must be 5 MB or smaller.");
+      setPhotoError("Image must be 4 MB or smaller.");
       return;
     }
 
@@ -196,7 +196,7 @@ export function CreateLotForm() {
           <CardHeader>
             <CardTitle>Add a photo</CardTitle>
             <p className="mt-1 text-sm text-stone-500">
-              A photo is optional. JPG, PNG or WebP, up to 5 MB.
+              A photo is optional. JPG, PNG or WebP, up to 4 MB.
             </p>
           </CardHeader>
           <CardContent className="space-y-5">

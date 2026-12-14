@@ -35,10 +35,6 @@ yarn-error.log*
 .env
 !.env.example
 
-# uploaded lot photos
-uploads/*
-!uploads/.gitkeep
-
 # vercel
 .vercel
 

@@ -9,7 +9,6 @@ there is no separate backend.
 prisma/schema.prisma          data model, single source of truth
 prisma/migrations/            committed SQL migrations
 prisma/seed.ts                demo accounts (officer + two users) and 15 lots
-uploads/                      lot photos on disk (git-ignored)
 scripts/smoke.mjs             API end-to-end check
 src/app/(auth)/               login, register (redirects signed-in users)
 src/app/(user)/               marketplace, lots/[id], lots/new, my-lots, my-orders, profile
@@ -20,7 +19,7 @@ src/app/api/me/route.ts       current-user profile (implemented in T2)
 src/app/api/lots/...          listings, own lots, marketplace feed, detail, edits/removal (T3, T4)
 src/app/api/orders/...        place, list, confirm handover, cancel (T5)
 src/app/api/classify/route.ts photo upload + classifier stub (T3)
-src/app/api/uploads/[file]/   uploaded photo serving (T3)
+src/app/api/uploads/[id]/     Photo bytes from the database (T3)
 src/features/<feature>/       service.ts, schema.ts, components/
 src/components/ui/            shared primitives
 src/components/layout/        Navbar, OfficerSidebar
@@ -71,6 +70,8 @@ Rules:
   (`PENDING` | `COMPLETED` | `CANCELLED`), timestamps. Indexed by lot.
 - **LotEvent** — append-only timeline entry for a lot: event type, actor, note,
   timestamp. Indexed by lot.
+- **Photo** — uploaded image bytes (`data`), `mimeType`, and `createdAt`. Lots
+  store `photoPath` as `/api/uploads/<id>` rather than a filesystem path.
 
 Enums live only in the Prisma schema and are imported from `@prisma/client`.
 The generated client is a singleton in `src/lib/db.ts`.
@@ -100,14 +101,14 @@ Implemented in T2 with `src/lib/auth.ts` and `src/features/auth/`.
 
 Implemented in T3 with `src/features/lots/` and `src/features/classifier/`.
 
-- `POST /api/classify` validates an uploaded image (JPG/PNG/WebP, ≤ 5 MB),
-  writes it to `uploads/` with a random name, then calls the classifier stub.
-  The stub returns no label; the user always confirms the material. The lot
-  stores `photoPath` (`/api/uploads/<file>`) plus optional `aiLabel` and
-  `aiConfidence`.
-- `GET /api/uploads/[file]` serves files from `uploads/` after a strict
-  filename check, so traversal is impossible. Photos are public so marketplace
-  cards can show them without an extra session check.
+- `POST /api/classify` validates an uploaded image (JPG/PNG/WebP, ≤ 4 MB),
+  stores it as a `Photo` row, then calls the classifier stub. The stub returns
+  no label; the user always confirms the material. The lot stores `photoPath`
+  (`/api/uploads/<id>`) plus optional `aiLabel` and `aiConfidence`.
+- `GET /api/uploads/[id]` reads the `Photo` row and returns the bytes with the
+  stored content type. Ids are validated against a strict pattern, so
+  traversal is impossible. Photos are public so marketplace cards can show
+  them without an extra session check. There is no local `uploads/` directory.
 - Creating a lot and logging `LOT_CREATED` plus exactly one of
   `LABEL_SET_MANUALLY`, `LABEL_CONFIRMED`, `LABEL_CORRECTED` happen in one
   transaction.
@@ -249,7 +250,7 @@ the officer admin area.
 | Feature | FRs | Service file | Routes | Pages |
 | --- | --- | --- | --- | --- |
 | Auth | FR01, FR02 | `src/features/auth/service.ts` | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/me` | `(auth)/login`, `(auth)/register`, `(user)/profile` |
-| Lots | FR03, FR04, FR09, FR10, FR11 | `src/features/lots/service.ts` | `/api/lots`, `/api/lots/mine`, `/api/lots/[id]`, `/api/classify`, `/api/uploads/[file]` | `(user)/marketplace`, `(user)/lots/[id]`, `(user)/lots/new`, `(user)/my-lots` |
+| Lots | FR03, FR04, FR09, FR10, FR11 | `src/features/lots/service.ts` | `/api/lots`, `/api/lots/mine`, `/api/lots/[id]`, `/api/classify`, `/api/uploads/[id]` | `(user)/marketplace`, `(user)/lots/[id]`, `(user)/lots/new`, `(user)/my-lots` |
 | Orders | FR12, FR13, FR14 | `src/features/orders/service.ts` | `/api/orders`, `/api/orders/[id]/confirm`, `/api/orders/[id]/cancel` | `(user)/my-orders`, order actions on lot detail |
 | Events | FR17, FR18, FR19 | `src/features/events/service.ts` | `/api/lots/[id]/timeline` | Lot timeline on `(user)/lots/[id]`; history links from `my-lots` and `my-orders` |
 | Admin | FR20 | `src/features/admin/service.ts` | `/api/admin/stats`, `/api/admin/users`, `/api/admin/users/[id]`, `/api/admin/lots`, `/api/admin/lots/[id]/remove` | `officer/dashboard`, `officer/users`, `officer/lots` |
