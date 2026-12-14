@@ -4,8 +4,11 @@ EcoWaste is split into two deployable apps:
 
 - `backend/` — standalone Express 5 + TypeScript REST API on port 4000. It owns
   Prisma, PostgreSQL, authentication, business rules, and uploaded photos.
-- The Next.js 16 app — UI only. It calls the API through
-  `src/lib/api-client.ts`; there are no Next.js route handlers any more.
+- `frontend/` — the Next.js 16 app. It is UI only and calls the API through
+  `frontend/src/lib/api-client.ts`; there are no Next.js route handlers. A
+  rewrite in `frontend/next.config.ts` proxies `/api/:path*` to
+  `${BACKEND_URL}/api/:path*` (default `http://localhost:4000`), so the browser
+  stays same-origin and the httpOnly session cookie works without CORS.
 
 The API contract (paths, request bodies, response shapes, status codes) is
 unchanged from the previous single-app version.
@@ -27,17 +30,21 @@ backend/
   src/lib/auth.ts             JWT signing/verification + Express middleware
   src/lib/http.ts             ApiError, asyncHandler, global error middleware
   src/lib/constants.ts        material/status labels used by services
-
-src/app/(auth)/               login, register (redirects signed-in users)
-src/app/(user)/               marketplace, lots/[id], lots/new, my-lots, my-orders, profile
-src/app/officer/              dashboard, users, lots (officer-only layout)
-src/features/<feature>/       components + frontend types only
-src/components/ui/            shared primitives
-src/components/layout/        Navbar, OfficerSidebar
-src/lib/api-client.ts         browser fetch wrapper (credentials: include)
-src/lib/auth.ts               temporary frontend cookie helper for route guards
-src/lib/constants.ts          labels and badge colours
-docs/                         architecture, API registry, progress
+frontend/
+  next.config.ts              /api/:path* rewrite to ${BACKEND_URL}
+  .env.example                BACKEND_URL (default http://localhost:4000)
+  src/app/(auth)/             login, register (redirects signed-in users)
+  src/app/(user)/             marketplace, lots/[id], lots/new, my-lots, my-orders, profile
+  src/app/officer/            dashboard, users, lots (officer-only layout)
+  src/features/<feature>/     components only
+  src/components/ui/          shared primitives
+  src/components/layout/      Navbar, OfficerSidebar
+  src/lib/api-client.ts       browser fetch wrapper (credentials: include)
+  src/lib/session.ts          server-side GET /api/me with the forwarded cookie
+  src/lib/types.ts            string unions + API response types
+  src/lib/constants.ts        labels and badge colours
+  desktop/                    optional Electron officer console
+docs/                         architecture, API registry, progress, running guide
 ```
 
 Features are: `auth`, `lots`, `orders`, `events`, `admin`, `classifier`.
@@ -47,8 +54,8 @@ Features are: `auth`, `lots`, `orders`, `events`, `admin`, `classifier`.
 ```text
 Page / Component
       ↓
-src/lib/api-client.ts
-      ↓  HTTP + session cookie + CORS
+frontend/src/lib/api-client.ts
+      ↓  same-origin /api request (Next rewrite) + session cookie
 backend/src/routes/<feature>.routes.ts
       ↓
 backend/src/features/<feature>/service.ts
@@ -65,8 +72,9 @@ Rules:
 - Every lot state change runs in `prisma.$transaction` and calls
   `logEvent()` in the same transaction.
 - Route protection is enforced by `requireAuth` / `requireRole` middleware in
-  the API. The frontend layouts still read the session cookie (temporarily via
-  `src/lib/auth.ts`) to redirect visitors before rendering.
+  the API. Frontend server layouts call `getSession()` from
+  `frontend/src/lib/session.ts`, which forwards the incoming cookie to
+  `GET /api/me`, and redirect visitors before rendering.
 - Errors are thrown as `ApiError(status, message)`. `asyncHandler` forwards
   failures to one global error middleware that returns `{ "error": "..." }`
   with the same status codes (zod → 400, ApiError as is, unexpected → 500).
@@ -91,14 +99,16 @@ Rules:
   Seeded demo lots use material-specific Wikimedia Commons URLs instead of
   committed image files.
 
-Enums live only in the Prisma schema and are imported from `@prisma/client`.
+Enums live only in the Prisma schema and are imported from `@prisma/client` in
+the backend. The frontend never imports Prisma: it mirrors the enums as string
+unions and describes every API response in `frontend/src/lib/types.ts`.
 The generated client is a singleton in `backend/src/lib/db.ts`.
 
 ## Auth and roles
 
 The API implementation lives in `backend/src/lib/auth.ts` and
-`backend/src/features/auth/`; the frontend keeps a small cookie-reading helper
-in `src/lib/auth.ts` for layout redirects until the frontend is rewired.
+`backend/src/features/auth/`; the frontend guards layouts with the API-backed
+`frontend/src/lib/session.ts` helper.
 
 - Login verifies the bcrypt hash, rejects inactive accounts, and signs a 1-day
   HS256 JWT (`sub` = user id, `role`) with jose. The token lives only in the
@@ -108,13 +118,15 @@ in `src/lib/auth.ts` for layout redirects until the frontend is rewired.
   middleware: they attach `req.session`, throw 401 when signed out, and throw
   403 for the wrong role. Checked-in user data is re-read from the database by
   the service.
-- Pages are still guarded in server layouts: `(user)/layout.tsx` redirects
+- Pages are guarded in server layouts: `(user)/layout.tsx` redirects
   signed-out visitors to `/login`; `officer/layout.tsx` also redirects
   non-officers to `/marketplace`. `(auth)/layout.tsx` sends signed-in users to
-  their home area. There is no Next.js middleware.
+  their home area. Guarding uses `frontend/src/lib/session.ts`, which calls
+  `${BACKEND_URL}/api/me` with the incoming `Cookie` header and returns the
+  user or null. There is no Next.js middleware.
 - Login redirects USER to `/marketplace` and OFFICER to `/officer/dashboard`.
-  The Navbar is a server component: it reads the session cookie and shows
-  public, user, or officer links plus the logout button.
+  The Navbar is a server component: it calls `getSession()` and shows public,
+  user, or officer links plus the logout button.
 - Public registration always creates USER. Seed accounts:
   `officer@ecowaste.test / Officer123!`, `user1@ecowaste.test`,
   `user2@ecowaste.test`, and `user3@ecowaste.test` / `User1234!`.
@@ -151,7 +163,7 @@ Implemented in T3 with `backend/src/features/lots/`,
 ## Marketplace and lot detail
 
 Implemented in T4 with `backend/src/features/lots/service.ts` and
-`src/features/lots/components/`.
+`frontend/src/features/lots/components/`.
 
 - `GET /api/lots` is the marketplace feed. `listLots()` builds a Prisma `where`
   from `material`, case-insensitive `location`/`q` contains filters (combined
@@ -225,7 +237,7 @@ Implemented in T6 with `backend/src/features/events/`.
   missing lots, and returns events oldest first (`createdAt asc, id asc`). Each
   event exposes `{ id, type, note, actorName, createdAt }`; actor emails and ids
   are never returned.
-- `src/features/events/components/Timeline.tsx` renders a vertical timeline
+- `frontend/src/features/events/components/Timeline.tsx` renders a vertical timeline
   with an icon and colour style per `EventType`, the readable note, the actor's
   name, both a relative and an absolute timestamp, and loading/error/empty
   states. It lives in the `id="history"` section of the lot detail page and
@@ -256,12 +268,12 @@ Implemented in T7 with `backend/src/features/admin/`.
   `material`, `status`, and `q` (location substring) filters.
 - `PATCH /api/admin/lots/[id]/remove` sets `REMOVED`, logs `LOT_REMOVED` with
   the officer as actor, and rejects `SOLD` and already-`REMOVED` lots (409).
-- `src/components/layout/officer-sidebar.tsx` is a client component that uses
+- `frontend/src/components/layout/officer-sidebar.tsx` is a client component that uses
   `usePathname` for active-link highlighting. The officer layout wraps children
   in a flex container with the sidebar on the left.
 - `/officer/dashboard` renders stat cards and three recharts charts (bar for kg
   by material, doughnut for lots by status, line for lots per day). Charts are
-  isolated in `src/features/admin/components/admin-charts.tsx` (`"use client"`)
+  isolated in `frontend/src/features/admin/components/admin-charts.tsx` (`"use client"`)
   so the page component itself can remain a server component.
 - `/officer/users` has debounced search, paginated table, and
   activate/deactivate toggle with toast feedback.
@@ -274,7 +286,7 @@ Target routes/pages for the whole project. T1 implements `/api/health`; T2
 implements auth, `/api/me`, and officer stats; T3 implements lots, uploads and
 the classifier stub; T4 implements the marketplace feed and lot detail; T5
 implements orders and handover; T6 implements the lot timeline; T7 implements
-the officer admin area.
+the officer admin area. Page paths in the table are under `frontend/src/app/`.
 
 | Feature | FRs | Service file | Routes | Pages |
 | --- | --- | --- | --- | --- |
@@ -298,8 +310,11 @@ Backend:
 
 Frontend:
 
-- `src/lib/api-client.ts` — browser fetch wrapper; sends cookies, unwraps
-  `{ error }`, redirects to `/login` on 401. It still uses same-origin paths
-  until S2 points it at `http://localhost:4000`.
-- `src/lib/auth.ts` — temporary cookie helper used by layouts and the Navbar.
-- `src/lib/constants.ts` — labels and badge colours.
+- `frontend/src/lib/api-client.ts` — browser fetch wrapper; sends cookies,
+  unwraps `{ error }`, redirects to `/login` on 401. Paths are relative
+  (`/api/...`) and the Next rewrite proxies them to `BACKEND_URL`.
+- `frontend/src/lib/session.ts` — server-only `getSession()` used by layouts
+  and the Navbar; forwards the incoming cookie to `GET /api/me`.
+- `frontend/src/lib/types.ts` — string unions and API response types; no
+  Prisma import.
+- `frontend/src/lib/constants.ts` — labels and badge colours.

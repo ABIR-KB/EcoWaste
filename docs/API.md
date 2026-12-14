@@ -1,8 +1,11 @@
 # API
 
 Base URL: `http://localhost:4000` (the standalone Express API in `backend/`).
-The Next.js frontend runs on `http://localhost:3000` and must call the API with
-credentials so the session cookie is sent. The API sends
+The Next.js frontend in `frontend/` runs on `http://localhost:3000` and calls
+`/api/*` on its own origin; `frontend/next.config.ts` rewrites those paths to
+`${BACKEND_URL}/api/*` (default `http://localhost:4000`). The browser therefore
+never calls the API cross-origin, and the `ecowaste_session` httpOnly cookie is
+stored for the frontend origin. For direct API calls the API sends
 `Access-Control-Allow-Origin: http://localhost:3000` from `FRONTEND_ORIGIN` and
 allows credentials.
 

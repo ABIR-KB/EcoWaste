@@ -8,17 +8,17 @@ Municipal waste and recycling marketplace. University course project, deadline T
 
 ## Stack
 Two apps in one repo:
-- Frontend: Next.js (App Router, TypeScript, src/ dir), Tailwind CSS, recharts. UI only.
+- Frontend: frontend/ — Next.js (App Router, TypeScript, src/ dir), Tailwind CSS, recharts. UI only; all API calls are same-origin and proxied to the backend.
 - Backend: backend/ — Express 5 + TypeScript, PostgreSQL + Prisma, zod, jose (JWT in httpOnly cookie), bcryptjs, multer. All /api routes, business rules, DB access, and uploads.
 Follow the installed versions' current docs for setup details.
 
 ## Layering (never break)
-Page/Component -> src/lib/api-client.ts -> (HTTP + session cookie) -> backend/src/routes/<f>.routes.ts -> backend/src/features/<f>/service.ts -> prisma
+Page/Component -> frontend/src/lib/api-client.ts -> (HTTP + session cookie, proxied by Next) -> backend/src/routes/<f>.routes.ts -> backend/src/features/<f>/service.ts -> prisma
 - Pages and components never import prisma or services.
 - Express routers are thin: requireAuth/requireRole middleware, parse input with the feature's zod schema, call ONE service function, return JSON.
 - All business rules and all DB access live in backend/src/features/<f>/service.ts.
 - Every lot state change runs inside prisma.$transaction and calls logEvent() from features/events/service.ts.
-- API route protection uses requireAuth/requireRole Express middleware. Frontend layouts still read the cookie (temporary src/lib/auth.ts) to redirect. Do NOT use Next middleware.
+- API route protection uses requireAuth/requireRole Express middleware. Frontend server layouts call getSession() from frontend/src/lib/session.ts (GET /api/me with the forwarded Cookie header) to redirect. Do NOT use Next middleware.
 
 ## Folder map (fixed names, do not invent new ones)
 backend/prisma/schema.prisma     data model, single source of truth
@@ -30,20 +30,24 @@ backend/src/routes/<feature>.routes.ts  thin Express routers under /api
 backend/src/features/<feature>/  service.ts, schema.ts, types.ts (auth, lots, orders, events, admin, classifier)
 backend/src/lib/                 db.ts, auth.ts, http.ts, constants.ts
 backend/uploads/                 ignored placeholder; photo bytes live in PostgreSQL
-src/app/(auth)/                  login, register
-src/app/(user)/                  marketplace, lots/[id], lots/new, my-lots, my-orders, profile
-src/app/officer/                 dashboard, users, lots (officer-only layout)
-src/features/<feature>/          components/ and frontend types
-src/components/ui/               shared primitives (Button, Input, Select, Badge, Card, Toast, Table, Pagination)
-src/components/layout/           Navbar, OfficerSidebar
-src/lib/                         api-client.ts, auth.ts (temporary layout helper), http.ts, constants.ts
+frontend/next.config.ts          rewrites /api/:path* to ${BACKEND_URL}/api/:path*
+frontend/.env.example            BACKEND_URL (default http://localhost:4000)
+frontend/src/app/(auth)/         login, register
+frontend/src/app/(user)/         marketplace, lots/[id], lots/new, my-lots, my-orders, profile
+frontend/src/app/officer/        dashboard, users, lots (officer-only layout)
+frontend/src/features/<feature>/ components/ only
+frontend/src/components/ui/      shared primitives (Button, Input, Select, Badge, Card, Toast, Table, Pagination)
+frontend/src/components/layout/  Navbar, OfficerSidebar
+frontend/src/lib/                api-client.ts, session.ts, types.ts, constants.ts
+frontend/desktop/                optional Electron officer console (loads :3000)
+docs/RUNNING.md                  step-by-step setup and run guide
 
 ## Conventions
 - Errors: throw ApiError(status, message); asyncHandler + one error middleware return { "error": "..." }. Success returns plain JSON, no envelope.
-- Enums only in backend/prisma/schema.prisma; import them from @prisma/client.
+- Enums only in backend/prisma/schema.prisma; the backend imports them from @prisma/client. The frontend mirrors them as string unions in frontend/src/lib/types.ts — never import @prisma/client in frontend/.
 - Files kebab-case, React components PascalCase. Parameterised queries only (Prisma).
 - No new dependency unless the task needs it; record it in PROGRESS.md.
-- .env is never committed; keep both .env.example files current. backend/.env is untracked.
+- .env is never committed; keep backend/.env.example and frontend/.env.example current. backend/.env is untracked.
 
 ## Domain rules
 - Roles: USER (sells and buys) and OFFICER. Public registration creates USER only; officers come from the seed.
@@ -53,7 +57,7 @@ src/lib/                         api-client.ts, auth.ts (temporary layout helper
 - Out of scope: payments, notifications, multi-language, mobile app, routing, ratings.
 
 ## Definition of done (every task)
-1. `npx tsc --noEmit`, `npm run lint`, and `cd backend && npx tsc --noEmit` are clean.
+1. `cd frontend && npx tsc --noEmit && npm run lint && npm run build`, and `cd backend && npx tsc --noEmit`, are clean.
 2. New endpoints verified (curl or a section added to backend/scripts/smoke.mjs) and the UI flow clicked through.
 3. docs/API.md updated for the feature; docs/ARCHITECTURE.md updated if structure changed.
 4. docs/PROGRESS.md updated: task status, "Last note" (what exists, how to verify, gotchas), "Next".

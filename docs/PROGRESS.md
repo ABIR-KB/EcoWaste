@@ -15,8 +15,55 @@ Update at the end of every task. Status: todo | in-progress | done
 | T10 | Production readiness (Vercel + Neon) | - | done |
 | T11 | Demo photo links for seeded lots | - | done |
 | S1 | Split backend into standalone Express API | - | done |
+| S2 | Standalone frontend client using the API | - | done |
 
 ## Last note
+
+S2 complete. The Next.js UI now lives in `frontend/` and is a pure client of
+the Express API.
+
+- `frontend/` has its own `package.json` (`dev`, `build`, `start`, `lint`),
+  `next.config.ts`, `tsconfig.json`, `eslint.config.mjs`, and `.env.example`
+  (`BACKEND_URL`, default `http://localhost:4000`). Prisma, `@prisma/client`,
+  bcryptjs, jose, zod, all route handlers, feature services/schemas, and
+  `lib/db.ts` are gone from the frontend.
+- `next.config.ts` rewrites `/api/:path*` to `${BACKEND_URL}/api/:path*`, so
+  browser calls stay same-origin, the httpOnly session cookie works, and
+  uploaded photos load through `/api/uploads/...`.
+- `frontend/src/lib/types.ts` holds the string unions (`Role`, `Material`,
+  `LotStatus`, `OrderStatus`, `EventType`) and API response types (`User`,
+  `Lot`, `Order`, `LotEvent`, `Paginated<T>`, `AdminStats`, `AdminUser`,
+  `AdminLot`, ...). Feature `types.ts` files and the temporary `lib/auth.ts` /
+  `lib/http.ts` were deleted.
+- `frontend/src/lib/session.ts` calls `${BACKEND_URL}/api/me` with the incoming
+  Cookie header. The `(user)`, officer and auth layouts plus the Navbar use it;
+  lot detail now passes `session.id` as the viewer.
+- Root cleanup: the app moved to `frontend/`; the Electron wrapper is
+  `frontend/desktop/`; `RUNNING.md` is `docs/RUNNING.md`; root Prisma/env files
+  were removed. Root now holds the agent files, `README.md`, `docs/`,
+  `backend/`, and `frontend/` (plus standard dotfiles such as `.gitignore`).
+
+Verify: `cd frontend && npx tsc --noEmit && npm run lint && npm run build`;
+`cd backend && npx tsc --noEmit`; start the backend on `:4000` and the frontend
+on `:3000`. Register → login → create a lot with a photo → marketplace filters
+→ order → handover → timeline → officer dashboard → deactivate/reactivate a
+user were all exercised through the `:3000` proxy. `/api/health`,
+`/api/uploads/<id>` and the session cookie work through the rewrite.
+
+Gotchas:
+- `BACKEND_URL` is compiled into the rewrite at `next build`; set it before
+  building in production.
+- The browser never calls `:4000` directly, so CORS is not involved. Start the
+  API before the frontend or `/api/*` requests fail.
+- `npx tsc --noEmit` works without a prior Next build because the root layout
+  uses an explicit `children` type instead of generated `LayoutProps`.
+- The frontend has no Prisma dependency: enums are mirrored as string unions in
+  `frontend/src/lib/types.ts`.
+
+## Previous note (S1 — superseded by S2)
+
+> Historical record. Commands and paths below describe the state after S1;
+> S2 moved the UI to `frontend/` and removed the temporary cookie helper.
 
 S1 complete. The server now lives in `backend/` as a standalone Express 5 +
 TypeScript API on port 4000.
@@ -143,30 +190,20 @@ Gotchas:
 
 ## Next
 
-**S2 — wire the frontend to the standalone API.**
-
-- Replace same-origin `apiClient` paths with an `NEXT_PUBLIC_API_URL` base
-  (`http://localhost:4000` locally) and send credentials so the API session
-  cookie is used.
-- Remove the temporary frontend `src/lib/auth.ts` / `src/lib/http.ts` cookie
-  helpers and root Prisma dependencies once layouts can guard via
-  `GET /api/me`.
-- Re-run every UI flow against the API and keep `npm run smoke` green.
-- Production: deploy the Express API and the Next.js frontend separately; set
-  `DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `FRONTEND_ORIGIN` for the API and
-  the API base URL for the frontend. Run `npx prisma migrate deploy` against
-  the production database.
+- Production deployment pass: set `frontend`'s `BACKEND_URL` before
+  `npm run build`, deploy the API and frontend separately, and run
+  `npx prisma migrate deploy` against the production database.
+- Optional polish only; no course backlog item is required for this split.
 
 ## Known issues
-- The backend signs the session with `JWT_SECRET` (falling back to
-  `AUTH_SECRET`); the temporary frontend cookie helper still reads
-  `AUTH_SECRET`. The two values must match until S2 removes the frontend
-  helper.
 - Abandoned `Photo` rows are not cleaned up automatically.
 - `backend/uploads/` is ignored but unused: photo bytes are stored in
   PostgreSQL.
+- `BACKEND_URL` is read when the frontend is built, because Next compiles
+  rewrite destinations into the build output. Rebuild after changing it.
 
 ## Dependencies added
+Backend:
 - `@prisma/client` 6.19.3 + `prisma` 6.19.3 — ORM and migrations
 - `zod` 4.6.7 — request validation
 - `jose` 6.3.1 — session JWT
@@ -179,3 +216,8 @@ Gotchas:
 - `multer` 2.5.0 — parse `multipart/form-data` uploads
 - `@types/express` 5.0.6, `@types/cors` 2.8.19,
   `@types/cookie-parser` 1.4.10, `@types/multer` 2.3.0 (dev)
+
+Frontend:
+- No new dependency in S2. Next.js, React, Tailwind, recharts, ESLint and
+  TypeScript remain; `@prisma/client`, `prisma`, `bcryptjs`, `jose`, and `zod`
+  were removed from the frontend package.
