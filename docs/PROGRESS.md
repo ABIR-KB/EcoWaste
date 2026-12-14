@@ -50,6 +50,12 @@ apps, and the docs and root scripts describe that layout.
   checkout. Verified up to the database check here (no PostgreSQL/Docker on
   this machine); start/stop of background servers tested separately.
 
+- `docs/EcoWaste Viva Preparation Guide.pdf` was regenerated for the two-app
+  architecture (Express API, proxy rewrite and cookie flow, photos in
+  PostgreSQL, Electron wrapper, `run.sh`, 53 Q&As). Its editable source is
+  `docs/viva-guide.html`; the regenerate command (headless Edge
+  `--print-to-pdf`) is in the comment at the top of that file.
+
 Root install is separate: `npm install` at the root installs only
 `concurrently`; `backend/` and `frontend/` still install their own packages.
 
