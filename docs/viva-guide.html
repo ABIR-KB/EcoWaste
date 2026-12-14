@@ -96,7 +96,7 @@
 <p>Pickup requests, collector routing, bin reports, ratings, notifications, English and Bangla switching (FR05 to FR08, FR15, FR16, FR21 to FR26), a real blockchain, online payments (money is exchanged outside the system), native mobile apps, and training an AI model from scratch.</p>
 
 <h2>5. System architecture</h2>
-<pre>Browser (citizens, buyers, officers)      Electron officer console (optional)
+<pre>Browser (citizens, buyers, officers)      Electron desktop app (users, officers)
           |                                          |
           +--------------------+---------------------+
                                |  HTTPS, JSON, session cookie
@@ -127,7 +127,7 @@
   <tr><td>Web front end</td><td>HTML, CSS, JavaScript</td><td>Next.js 16 (React, TypeScript), Tailwind CSS, recharts</td><td>Components, routing and type safety in one framework</td></tr>
   <tr><td>Back end</td><td>Express.js</td><td>Express 5 with TypeScript, a separate REST API</td><td>As proposed; a clear client-server split, and the API can serve any client</td></tr>
   <tr><td>Database</td><td>SQLite in the text, PostgreSQL in Figure 1</td><td>PostgreSQL with Prisma</td><td>Real transactions and concurrent writes; typed schema</td></tr>
-  <tr><td>Officer interface</td><td>Electron desktop app</td><td>Role-protected officer area in the web app, plus an optional Electron wrapper</td><td>Same pages, API and database; no duplicated logic</td></tr>
+  <tr><td>Officer interface</td><td>Electron desktop app</td><td>Role-protected officer area in the web app, plus an Electron desktop app for all users</td><td>Same pages, API and database; no duplicated logic</td></tr>
   <tr><td>AI classification</td><td>Flask with a pre-trained model</td><td>Stub with a defined interface</td><td>Out of the time available; the flow is ready for a model</td></tr>
   <tr><td>Tools</td><td>Git, GitHub, Postman</td><td>Git, GitHub, scripted API smoke tests, <code>run.sh</code></td><td>Repeatable checks and a one-command start</td></tr>
 </table>
@@ -151,7 +151,7 @@ frontend/                       Next.js interface (port 3000)
   src/features/&lt;feature&gt;/       components only
   src/components/               shared UI and layout
   src/lib/                      api-client, session, types, constants
-  desktop/                      optional Electron officer console
+  desktop/                      Electron desktop app (starts the servers itself)
 run.sh                          one command: database, API, then frontend</pre>
 
 <h3>5.3 Two apps, one address: the proxy rewrite <span class="new">new</span></h3>
@@ -316,7 +316,7 @@ Photo  &lt;--- Lot.photoPath  (by URL, no foreign key)</pre>
 <h2>12. Differences from the proposal, and future work</h2>
 <table>
   <tr><th style="width:27%">Proposal</th><th style="width:33%">Delivered</th><th>Honest explanation</th></tr>
-  <tr><td>Electron desktop app for officers</td><td>Officer area in the web app, plus a small Electron wrapper (<code>frontend/desktop</code>) that opens it in a desktop window</td><td>Same pages, API and database; the wrapper only loads the running frontend, so no logic is duplicated</td></tr>
+  <tr><td>Electron desktop app for officers</td><td>Officer area in the web app, plus an Electron desktop app (<code>frontend/desktop</code>) for users and officers, with an officer mode</td><td>Same pages, API and database; the desktop app loads the frontend (and starts the servers if needed), so no logic is duplicated</td></tr>
   <tr><td>Express.js API</td><td>Express.js API, as a separate app next to a Next.js frontend</td><td>As proposed. We first built one Next.js app to move fast, then moved the API into Express without changing any endpoint</td></tr>
   <tr><td>HTML, CSS, JavaScript front end</td><td>Next.js (React, TypeScript) with Tailwind CSS</td><td>Components, routing and type safety</td></tr>
   <tr><td>SQLite (text)</td><td>PostgreSQL (also shown in Figure 1)</td><td>Better transactions and concurrency</td></tr>
@@ -333,7 +333,7 @@ Photo  &lt;--- Lot.photoPath  (by URL, no foreign key)</pre>
   <li>Place an order; show that the lot is now RESERVED.</li>
   <li>Log in as the seller, open My orders, confirm the handover; the lot becomes SOLD.</li>
   <li>Open the lot timeline and walk through every recorded event.</li>
-  <li>Log in as the officer: show dashboard totals, deactivate a user, remove a lot. Optionally show the same pages in the Electron console.</li>
+  <li>Log in as the officer: show dashboard totals, deactivate a user, remove a lot. Then show the same flow in the desktop app (<code>cd frontend/desktop &amp;&amp; npm start</code>) and its Officer menu.</li>
   <li>Try an unauthorised action (a normal user opening the officer dashboard) to show access control.</li>
   <li>End by showing the classifier stub file and explain how a model plugs in.</li>
 </ol>
@@ -354,15 +354,15 @@ Photo  &lt;--- Lot.photoPath  (by URL, no foreign key)</pre>
 
 <h4>B. Architecture</h4>
 <p><b>Q9. Explain your architecture in 30 seconds.</b> Two applications. A Next.js frontend renders the React pages and calls <code>/api</code> through a single API client. Next.js rewrites those calls to a standalone Express REST API. There, each route is thin and calls a feature service, which holds the business rules and talks to PostgreSQL through Prisma. Photos are stored in the database, and the classifier is a stub with a defined interface.</p>
-<p><b>Q10. Why a separate Express backend and a Next.js frontend?</b> The proposal specified Express, and a separate API gives a clean client-server boundary: the interface cannot touch the database by accident, each app is built, checked and deployed on its own, and the same API serves the web pages, the Electron console and any future mobile app. We started with one Next.js app to move fast, then extracted the API into Express without changing a single endpoint.</p>
+<p><b>Q10. Why a separate Express backend and a Next.js frontend?</b> The proposal specified Express, and a separate API gives a clean client-server boundary: the interface cannot touch the database by accident, each app is built, checked and deployed on its own, and the same API serves the web pages, the Electron desktop app and any future mobile app. We started with one Next.js app to move fast, then extracted the API into Express without changing a single endpoint.</p>
 <p><b>Q11. Why does the frontend proxy /api instead of calling port 4000 directly?</b> <span class="new">new</span> The session cookie is httpOnly. If the browser called the API on another origin we would need CORS with credentials, preflight requests and cross-site cookie settings that browsers increasingly block. With the rewrite, every request is same-origin, the cookie just works, photo URLs are simple relative paths, and the visitor never needs to know where the API runs.</p>
 <p><b>Q12. How does the login cookie work across two apps?</b> <span class="new">new</span> The browser posts the login to the frontend, Next.js forwards it to Express, and Express answers with Set-Cookie. Because the answer came through the frontend address, the browser stores the cookie for that address and sends it with every later <code>/api</code> request, which Next.js forwards. For pages rendered on the server, <code>getSession()</code> copies the incoming cookie into a direct call to <code>/api/me</code>.</p>
 <p><b>Q13. What is your layering rule and why?</b><br>Page, API client, HTTP <code>/api</code> through the rewrite, Express route, feature service, Prisma. The frontend never imports Prisma or server code, and the backend never imports React. Routes only check access and validate input, and services hold every rule and query. This keeps rules in one place, makes each layer testable, and lets any developer find code quickly.</p>
 <p><b>Q14. Where is the business logic?</b> In <code>backend/src/features/&lt;feature&gt;/service.ts</code>. For example the order rules (one pending order per lot, buyer cannot be seller, status changes) are in the orders service, not in the route or the page. The frontend has no business rules.</p>
-<p><b>Q15. What happened to the Electron desktop app?</b> The officer functions are a role-protected area of the web app, and <code>frontend/desktop</code> contains a small Electron wrapper that opens those pages in a desktop window with its own menu. It only loads the running frontend, uses the same login and API, and duplicates no logic.</p>
+<p><b>Q15. What happened to the Electron desktop app?</b> It is in <code>frontend/desktop</code>. It is a desktop version of the whole application for users and officers, with its own menus (Go, Officer, View, Help) and an officer mode that opens on the dashboard. It loads the Next.js frontend in an Electron window, so it uses the same login, API and database and duplicates no logic. If the servers are not running it starts the backend and then the frontend itself, shows progress, and stops them when it quits. The page runs sandboxed without Node.js, and links to other sites open in the normal browser.</p>
 <p><b>Q16. Is this a microservice architecture?</b> No. It is a classic client-server split: one interface app and one API app, with one database. That is simpler to build, test and deploy than microservices. The feature folders inside the API would make it possible to split services later if the system grew.</p>
 <p><b>Q17. What happens if the backend is down?</b> <span class="new">new</span> The frontend still loads, but every API call fails: the API client shows an error message, and <code>getSession()</code> returns no user, so protected pages redirect to login. That is why the backend is started first; <code>run.sh</code> waits for <code>/api/health</code> before starting the frontend.</p>
-<p><b>Q18. Why a REST API?</b> It is simple, stateless, easy to test with curl or Postman, and it fits the proposal. Every screen uses the same endpoints, so the Electron console already reuses them and a future mobile client could too.</p>
+<p><b>Q18. Why a REST API?</b> It is simple, stateless, easy to test with curl or Postman, and it fits the proposal. Every screen uses the same endpoints, so the Electron desktop app already reuses them and a future mobile client could too.</p>
 
 <h4>C. Frontend</h4>
 <p><b>Q19. How does the front end talk to the back end?</b> Through one wrapper, <code>frontend/src/lib/api-client.ts</code>. It calls relative <code>/api</code> paths with fetch, sends the session cookie, parses the standard <code>{ error }</code> format and redirects to login when the API answers 401. Next.js forwards those paths to the Express API.</p>
@@ -416,7 +416,7 @@ Photo  &lt;--- Lot.photoPath  (by URL, no foreign key)</pre>
   <li><b>Photo storage:</b> photos are stored in the database (Photo table), not on disk; maximum 4 MB. Be ready to explain why: no file-system dependency, works on serverless hosts.</li>
   <li><b>Cookie flags:</b> in <code>backend/src/lib/auth.ts</code>: httpOnly, SameSite=Lax, Secure only in production, one-day expiry, cookie name <code>ecowaste_session</code>.</li>
   <li><b>Proxy rewrite:</b> <code>frontend/next.config.ts</code>; be able to show the Network tab with every request going to port 3000.</li>
-  <li><b>Electron:</b> the wrapper exists in <code>frontend/desktop</code> (<code>npm install</code>, then <code>npm start</code> while the frontend runs).</li>
+  <li><b>Electron:</b> the desktop app is in <code>frontend/desktop</code> (<code>npm install</code> once, then <code>npm start</code>, or <code>npm run start:officer</code>). It starts the servers itself if they are not running; PostgreSQL must be running.</li>
   <li><b>Files to open and understand before the viva:</b> <code>backend/prisma/schema.prisma</code>, <code>backend/src/server.ts</code>, <code>backend/src/routes/orders.routes.ts</code>, <code>backend/src/features/orders/service.ts</code>, <code>backend/src/features/events/service.ts</code>, <code>backend/src/features/classifier/service.ts</code>, <code>backend/src/lib/auth.ts</code>, <code>backend/src/lib/http.ts</code>, <code>frontend/next.config.ts</code>, <code>frontend/src/lib/api-client.ts</code>, <code>frontend/src/lib/session.ts</code>, and <code>backend/prisma/seed.ts</code>.</li>
   <li><b>Demo readiness:</b> database running and seeded, both apps started (<code>./run.sh</code>), <code>npm run smoke</code> passing, demo accounts written down (<code>officer@ecowaste.test / Officer123!</code>, <code>user1@ecowaste.test</code> and <code>user2@ecowaste.test / User1234!</code>), both users already logged in in separate browser profiles.</li>
   <li><b>Backup plan:</b> keep screenshots or a short screen recording of the full flow in case the network or database fails during the viva.</li>

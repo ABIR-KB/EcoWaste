@@ -56,6 +56,19 @@ apps, and the docs and root scripts describe that layout.
   `docs/viva-guide.html`; the regenerate command (headless Edge
   `--print-to-pdf`) is in the comment at the top of that file.
 
+- `frontend/desktop/` is now the full EcoWaste desktop app (users and
+  officers), replacing the officer-only wrapper from T9. `main.js` adds Go /
+  Officer / View / Help menus, `--officer` (`npm run start:officer`), a
+  navigation guard (other origins open in the system browser), sandboxed
+  renderer and a single-instance lock. `servers.js` auto-starts `backend` then
+  `frontend` (`npm run dev`) when `APP_URL` is local and down, logs to
+  `userData/logs`, and stops only the process trees it started on quit.
+  `status.html` is the progress/error screen with Retry. Verified with an
+  Electron harness (scratch, not committed): cold start → API → frontend → home
+  page rendered; `--officer` → `/login` when signed out; `AUTO_START=0` →
+  error screen; Retry re-boots; both servers stopped after quit. Not verified:
+  signed-in flows inside the desktop window (no PostgreSQL on this machine).
+
 Root install is separate: `npm install` at the root installs only
 `concurrently`; `backend/` and `frontend/` still install their own packages.
 
