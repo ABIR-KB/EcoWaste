@@ -17,7 +17,7 @@ import {
   MATERIAL_LABELS,
   MATERIAL_OPTIONS,
 } from "@/lib/constants";
-import type { AdminLot, PaginatedResult } from "../service";
+import type { AdminLot, PaginatedResult } from "../types";
 
 const LIMIT = 20;
 

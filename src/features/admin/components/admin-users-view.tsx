@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Table, type TableColumn, type TableRow } from "@/components/ui/table";
 import { Toast } from "@/components/ui/toast";
 import { ApiClientError, apiClient } from "@/lib/api-client";
-import type { AdminUser, PaginatedResult } from "../service";
+import type { AdminUser, PaginatedResult } from "../types";
 
 const LIMIT = 20;
 

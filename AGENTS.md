@@ -7,50 +7,57 @@ Municipal waste and recycling marketplace. University course project, deadline T
 2. Run `git status` and `git log --oneline -10`. Uncommitted changes mean a previous agent stopped mid-task: inspect with `git diff --stat`, then finish or revert before new work.
 
 ## Stack
-Next.js (App Router, TypeScript, src/ dir), Tailwind CSS, PostgreSQL + Prisma, zod, jose (JWT in httpOnly cookie), bcryptjs. One app, no separate backend. Follow the installed versions' current docs for setup details.
+Two apps in one repo:
+- Frontend: Next.js (App Router, TypeScript, src/ dir), Tailwind CSS, recharts. UI only.
+- Backend: backend/ — Express 5 + TypeScript, PostgreSQL + Prisma, zod, jose (JWT in httpOnly cookie), bcryptjs, multer. All /api routes, business rules, DB access, and uploads.
+Follow the installed versions' current docs for setup details.
 
 ## Layering (never break)
-Page/Component -> src/lib/api-client.ts -> src/app/api/**/route.ts -> src/features/<f>/service.ts -> prisma
+Page/Component -> src/lib/api-client.ts -> (HTTP + session cookie) -> backend/src/routes/<f>.routes.ts -> backend/src/features/<f>/service.ts -> prisma
 - Pages and components never import prisma or services.
-- Route files are thin (about 30 lines): wrap in route(), call requireAuth()/requireRole(), parse input with the feature's zod schema, call ONE service function, return JSON.
-- All business rules and all DB access live in features/<f>/service.ts.
+- Express routers are thin: requireAuth/requireRole middleware, parse input with the feature's zod schema, call ONE service function, return JSON.
+- All business rules and all DB access live in backend/src/features/<f>/service.ts.
 - Every lot state change runs inside prisma.$transaction and calls logEvent() from features/events/service.ts.
-- Route protection is done in layouts (server-side getSession + redirect) and in route helpers. Do NOT use Next middleware.
+- API route protection uses requireAuth/requireRole Express middleware. Frontend layouts still read the cookie (temporary src/lib/auth.ts) to redirect. Do NOT use Next middleware.
 
 ## Folder map (fixed names, do not invent new ones)
-prisma/schema.prisma          data model, single source of truth
-prisma/seed.ts                demo data
-src/app/api/uploads/[id]/     lot photos from Photo rows in PostgreSQL
-scripts/smoke.mjs             API end-to-end check, one function per feature
-src/app/(auth)/               login, register
-src/app/(user)/               marketplace, lots/[id], lots/new, my-lots, my-orders, profile
-src/app/officer/              dashboard, users, lots (officer-only layout)
-src/app/api/<feature>/...     route.ts files
-src/features/<feature>/       service.ts, schema.ts, components/   (auth, lots, orders, events, admin, classifier)
-src/components/ui/            shared primitives (Button, Input, Select, Badge, Card, Toast, Table, Pagination)
-src/components/layout/        Navbar, OfficerSidebar
-src/lib/                      db.ts, auth.ts, http.ts, api-client.ts, constants.ts
+backend/prisma/schema.prisma     data model, single source of truth
+backend/prisma/seed.ts           demo data
+backend/scripts/smoke.mjs        API end-to-end check, one function per feature
+backend/src/server.ts            Express setup, routers, /api/health, listen
+backend/src/env.ts               loads backend/.env (no dotenv)
+backend/src/routes/<feature>.routes.ts  thin Express routers under /api
+backend/src/features/<feature>/  service.ts, schema.ts, types.ts (auth, lots, orders, events, admin, classifier)
+backend/src/lib/                 db.ts, auth.ts, http.ts, constants.ts
+backend/uploads/                 ignored placeholder; photo bytes live in PostgreSQL
+src/app/(auth)/                  login, register
+src/app/(user)/                  marketplace, lots/[id], lots/new, my-lots, my-orders, profile
+src/app/officer/                 dashboard, users, lots (officer-only layout)
+src/features/<feature>/          components/ and frontend types
+src/components/ui/               shared primitives (Button, Input, Select, Badge, Card, Toast, Table, Pagination)
+src/components/layout/           Navbar, OfficerSidebar
+src/lib/                         api-client.ts, auth.ts (temporary layout helper), http.ts, constants.ts
 
 ## Conventions
-- Errors: throw ApiError(status, message); client receives { "error": "..." }. Success returns plain JSON, no envelope.
-- Enums only in prisma/schema.prisma; import them from @prisma/client.
+- Errors: throw ApiError(status, message); asyncHandler + one error middleware return { "error": "..." }. Success returns plain JSON, no envelope.
+- Enums only in backend/prisma/schema.prisma; import them from @prisma/client.
 - Files kebab-case, React components PascalCase. Parameterised queries only (Prisma).
 - No new dependency unless the task needs it; record it in PROGRESS.md.
-- .env is never committed; keep .env.example current.
+- .env is never committed; keep both .env.example files current. backend/.env is untracked.
 
 ## Domain rules
 - Roles: USER (sells and buys) and OFFICER. Public registration creates USER only; officers come from the seed.
 - Lot: material (PLASTIC, PAPER, CARDBOARD, METAL, GLASS, OTHER), quantity > 0, unit (default kg), location, optional photo, status AVAILABLE | RESERVED | SOLD | REMOVED.
 - Orders are for a WHOLE lot. Place order: order PENDING, lot RESERVED. Seller confirms handover: order COMPLETED, lot SOLD. Seller or buyer cancels a PENDING order: order CANCELLED, lot AVAILABLE. Only one PENDING order per lot. Seller cannot order own lot. Prevent double ordering with a conditional update (updateMany where status = AVAILABLE, check count = 1) inside the transaction.
-- AI classification is NOT implemented. features/classifier/service.ts exports classify(imagePath) returning { label: null, confidence: 0, stub: true }. The user always chooses the material. Store aiLabel (suggestion, may be null) and material (the confirmed one).
+- AI classification is NOT implemented. backend/src/features/classifier/service.ts exports classify(imagePath) returning { label: null, confidence: 0, stub: true }. The user always chooses the material. Store aiLabel (suggestion, may be null) and material (the confirmed one).
 - Out of scope: payments, notifications, multi-language, mobile app, routing, ratings.
 
 ## Definition of done (every task)
-1. `npx tsc --noEmit` and `npm run lint` are clean.
-2. New endpoints verified (curl or a section added to scripts/smoke.mjs) and the UI flow clicked through.
+1. `npx tsc --noEmit`, `npm run lint`, and `cd backend && npx tsc --noEmit` are clean.
+2. New endpoints verified (curl or a section added to backend/scripts/smoke.mjs) and the UI flow clicked through.
 3. docs/API.md updated for the feature; docs/ARCHITECTURE.md updated if structure changed.
 4. docs/PROGRESS.md updated: task status, "Last note" (what exists, how to verify, gotchas), "Next".
-5. `git add -A && git commit -m "feat(<feature>): <summary>"`.
+5. `git add -A && git commit -m "<type>(<feature>): <summary>"`.
 If your budget is running low: stop starting new work, make the app build, do steps 3-5 for what is complete, and write exactly where you stopped in "Last note".
 
 <!-- BEGIN:nextjs-agent-rules -->

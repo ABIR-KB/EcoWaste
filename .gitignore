@@ -44,3 +44,9 @@ next-env.d.ts
 
 # Electron desktop wrapper dependencies
 /desktop/node_modules
+
+# Standalone API
+/backend/node_modules
+/backend/dist
+/backend/uploads/*
+!/backend/uploads/.gitkeep

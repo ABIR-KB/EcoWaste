@@ -1,12 +1,19 @@
 # API
 
-Base URL: same origin. All routes return JSON. Successful responses are plain
-JSON objects (no envelope). Errors are `{ "error": "..." }` with an appropriate
-HTTP status (400 validation, 401 unauthenticated/bad credentials, 403
-forbidden/inactive account, 409 conflict).
+Base URL: `http://localhost:4000` (the standalone Express API in `backend/`).
+The Next.js frontend runs on `http://localhost:3000` and must call the API with
+credentials so the session cookie is sent. The API sends
+`Access-Control-Allow-Origin: http://localhost:3000` from `FRONTEND_ORIGIN` and
+allows credentials.
+
+All routes return JSON. Successful responses are plain JSON objects (no
+envelope). Errors are `{ "error": "..." }` with an appropriate HTTP status
+(400 validation, 401 unauthenticated/bad credentials, 403 forbidden/inactive
+account, 409 conflict).
 
 Authentication uses the `ecowaste_session` httpOnly cookie. Unless noted,
-endpoints require a signed-in user.
+endpoints require a signed-in user. The cookie is `SameSite=Lax`, valid for one
+day, and `Secure` when `NODE_ENV=production`.
 
 ## Endpoints
 
@@ -70,10 +77,11 @@ here.
 ## Classifier and uploads
 
 `POST /api/classify` accepts `multipart/form-data` with one `image` field.
-JPG, PNG and WebP are accepted up to 4 MB; anything else → 400. The bytes are
-stored in a `Photo` row and the classifier stub is called. The response always
-has `aiLabel: null`, `aiConfidence: 0` and `stub: true` in this project;
-`photoPath` is the public path `/api/uploads/<id>` to store on a lot.
+JPG, PNG and WebP are accepted up to 4 MB; anything else → 400. Multer caps the
+raw request body at 5 MB before the service applies the 4 MB user-facing check.
+The bytes are stored in a `Photo` row and the classifier stub is called. The
+response always has `aiLabel: null`, `aiConfidence: 0` and `stub: true` in this
+project; `photoPath` is the public path `/api/uploads/<id>` to store on a lot.
 
 `GET /api/uploads/[id]` serves the image bytes from the database with the
 stored `Content-Type` and

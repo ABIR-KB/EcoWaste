@@ -17,7 +17,7 @@ import {
   YAxis,
 } from "recharts";
 
-import type { DashboardStats } from "../service";
+import type { DashboardStats } from "../types";
 
 const MATERIAL_COLOURS: Record<string, string> = {
   Plastic: "#38bdf8",

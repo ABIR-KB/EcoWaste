@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ApiClientError, apiClient } from "@/lib/api-client";
-import type { DashboardStats } from "../service";
+import type { DashboardStats } from "../types";
 import {
   KgByMaterialChart,
   LotsByStatusChart,

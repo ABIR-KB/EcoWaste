@@ -14,8 +14,48 @@ Update at the end of every task. Status: todo | in-progress | done
 | T9 | Optional: Electron wrapper for officer area | - | done |
 | T10 | Production readiness (Vercel + Neon) | - | done |
 | T11 | Demo photo links for seeded lots | - | done |
+| S1 | Split backend into standalone Express API | - | done |
 
 ## Last note
+
+S1 complete. The server now lives in `backend/` as a standalone Express 5 +
+TypeScript API on port 4000.
+
+- `backend/` has its own `package.json`, `tsconfig.json`, `.env.example`, and
+  scripts: `dev`, `build`, `start`, `db:migrate`, `db:seed`, `smoke`. Prisma
+  schema, migrations, seed, and the smoke script moved there.
+- Feature services/schemas and the Prisma singleton moved unchanged (only
+  import paths changed). HTTP routes are thin Express routers in
+  `backend/src/routes/`; auth uses `req.cookies` / `res.cookie`, and errors go
+  through `asyncHandler` plus one global error middleware.
+- Every request/response shape in `docs/API.md` is preserved. Smoke passes
+  145/145 against `http://localhost:4000`.
+- Photos remain PostgreSQL `Photo` rows (T10 decision) so uploads still work on
+  serverless. Multer uses memory storage with a 5 MB parser cap; the service
+  keeps the 4 MB validation and existing error messages. `backend/uploads/` is
+  an ignored placeholder only.
+- The Next.js UI is intentionally untouched behaviourally: its `api-client`
+  still uses same-origin paths and `src/lib/auth.ts` still reads the cookie for
+  layouts. The only frontend edits are import paths in the admin components,
+  which now get response types from `src/features/admin/types.ts`. S2 must
+  point the client at the API and remove the legacy helpers.
+- Root scripts delegate: `npm run api:dev`, `npm run smoke`, `npm run db:seed`;
+  root `prisma generate` points at `backend/prisma/schema.prisma`.
+
+Verify: `cd backend && npm install`, copy `.env.example` to `.env`,
+`npm run dev`; then `npm run smoke` (145 PASS). Also
+`cd backend && npx tsc --noEmit && npm run build`. Root `npx tsc --noEmit`,
+`npm run lint`, and `npm run build` pass.
+
+Gotchas:
+- `JWT_SECRET` (backend) and `AUTH_SECRET` (frontend layouts) must match until
+  S2 removes the frontend cookie helper.
+- Start the API before `npm run smoke`; override the target with `API_URL`.
+- Express route order matters: `/api/lots/mine` is registered before
+  `/api/lots/:id`.
+- `backend/.env` is untracked; keep `.env.example` current.
+
+## Previous note (T11)
 
 T11 complete. Seeded lots show material-specific remote photos.
 
@@ -103,65 +143,39 @@ Gotchas:
 
 ## Next
 
-Deploy to Vercel with a Neon database (`DATABASE_URL`, `DIRECT_URL`,
-`AUTH_SECRET`). Run `npx prisma migrate deploy` against Neon.
+**S2 — wire the frontend to the standalone API.**
 
-**Seed improvements:**
-- Added a 4th demo user: `user3@ecowaste.test` / `User1234!` (Jordan Lee).
-- Seed now creates demo orders with correct status transitions and
-  `LotEvent` rows, so a fresh database is demo-ready out of the box:
-  - One COMPLETED order (Sam buys Alex's "Central market loading bay" plastic
-    lot; both `ORDER_PLACED` and `HANDOVER_CONFIRMED` events logged).
-  - Two PENDING orders (Jordan reserves Alex's "West end workshop" lot and
-    Sam's "East depot" lot; `ORDER_PLACED` events logged).
-- All 15 lots now have `LOT_CREATED` + `LABEL_SET_MANUALLY` events (skipped
-  when lots already exist so re-seeding is still idempotent).
-
-**Smoke improvements:**
-- `expectStatus` now prints `PASS  <label>` on success and `FAIL  <label>` on
-  failure before throwing, so every check's result is visible in the output.
-- Final summary line shows elapsed time: `✓ All smoke checks passed in Xs.`
-- Failure exits non-zero (was already true; now also prints `FAIL  <reason>`).
-
-**Bug fixes:**
-- `login-form.tsx`: success banner now uses `role="status"` for screen-reader
-  accessibility.
-- Removed leftover dead code (stray empty `response = await api(...)` call that
-  was cleaned up in T6 commit, confirmed clean).
-
-**Documentation:**
-- README.md: completed with folder structure, classifier stub note, demo
-  accounts table including user3, all scripts, setup instructions.
-- API.md: verified accurate and complete for all implemented endpoints.
-- PROGRESS.md: deduplicated the double "Known issues" and "Dependencies added"
-  sections that accumulated across T6/T7.
-
-Verify: `npx tsc --noEmit`, `npm run lint`, `npm run build` all clean.
-`npm run smoke` (server must be running) prints PASS/FAIL per check and exits 0.
-`npm run db:seed` on a fresh DB produces users, 15 lots, 3 orders, events.
-
-Gotchas:
-- The seed is idempotent for users (upsert) and lots (findFirst+create on
-  seller+material+location). Orders are idempotent on (lotId, buyerId). Re-seeding
-  does not duplicate data but also does not add events to already-existing lots.
-- Seed creates lots as AVAILABLE and then updates them to RESERVED/SOLD inside
-  the order transactions; this correctly mirrors the domain logic.
-- `GET /api/officer/stats` (original route) still exists and returns the
-  old 6-field shape; `/api/admin/stats` returns the full expanded shape.
-- recharts 3.11.3 Pie label renders via `PieLabelRenderProps` for type-safety.
-- The linter rule `react-hooks/set-state-in-effect` forbids calling any
-  `setState` synchronously in the effect body; components use `null`-initial
-  state for loading, following the established codebase pattern.
+- Replace same-origin `apiClient` paths with an `NEXT_PUBLIC_API_URL` base
+  (`http://localhost:4000` locally) and send credentials so the API session
+  cookie is used.
+- Remove the temporary frontend `src/lib/auth.ts` / `src/lib/http.ts` cookie
+  helpers and root Prisma dependencies once layouts can guard via
+  `GET /api/me`.
+- Re-run every UI flow against the API and keep `npm run smoke` green.
+- Production: deploy the Express API and the Next.js frontend separately; set
+  `DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `FRONTEND_ORIGIN` for the API and
+  the API base URL for the frontend. Run `npx prisma migrate deploy` against
+  the production database.
 
 ## Known issues
-- Auth helper uses a development fallback secret outside production;
-  `AUTH_SECRET` (or `JWT_SECRET`) must be set in production.
+- The backend signs the session with `JWT_SECRET` (falling back to
+  `AUTH_SECRET`); the temporary frontend cookie helper still reads
+  `AUTH_SECRET`. The two values must match until S2 removes the frontend
+  helper.
 - Abandoned `Photo` rows are not cleaned up automatically.
+- `backend/uploads/` is ignored but unused: photo bytes are stored in
+  PostgreSQL.
 
 ## Dependencies added
 - `@prisma/client` 6.19.3 + `prisma` 6.19.3 — ORM and migrations
 - `zod` 4.6.7 — request validation
 - `jose` 6.3.1 — session JWT
 - `bcryptjs` 3.0.3 — password hashing (types included in package)
-- `tsx` 4.23.16 (dev) — run `prisma/seed.ts`
+- `tsx` 4.23.16 (dev) — run `backend/prisma/seed.ts` and `src/server.ts`
 - `recharts` 3.11.3 — charts on the officer dashboard (bar, doughnut, line)
+- `express` 5.3.0 — backend HTTP framework
+- `cors` 2.8.6 — allow the Next.js origin with credentials
+- `cookie-parser` 1.4.7 — read the session cookie in Express
+- `multer` 2.5.0 — parse `multipart/form-data` uploads
+- `@types/express` 5.0.6, `@types/cors` 2.8.19,
+  `@types/cookie-parser` 1.4.10, `@types/multer` 2.3.0 (dev)

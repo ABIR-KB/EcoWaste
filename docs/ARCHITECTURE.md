@@ -1,29 +1,42 @@
 # Architecture
 
-EcoWaste is one Next.js app. Pages and API routes share the same deployment;
-there is no separate backend.
+EcoWaste is split into two deployable apps:
+
+- `backend/` — standalone Express 5 + TypeScript REST API on port 4000. It owns
+  Prisma, PostgreSQL, authentication, business rules, and uploaded photos.
+- The Next.js 16 app — UI only. It calls the API through
+  `src/lib/api-client.ts`; there are no Next.js route handlers any more.
+
+The API contract (paths, request bodies, response shapes, status codes) is
+unchanged from the previous single-app version.
 
 ## Folder map
 
 ```text
-prisma/schema.prisma          data model, single source of truth
-prisma/migrations/            committed SQL migrations
-prisma/seed.ts                demo accounts (officer + two users) and 15 lots
-scripts/smoke.mjs             API end-to-end check
+backend/
+  prisma/schema.prisma        data model, single source of truth
+  prisma/migrations/          committed SQL migrations
+  prisma/seed.ts              demo accounts (officer + three users) and 15 lots
+  scripts/smoke.mjs           API end-to-end check (API_URL, default :4000)
+  uploads/                    ignored; photo bytes still live in PostgreSQL
+  src/server.ts               express.json, cookieParser, CORS, routers, listen
+  src/env.ts                  loads backend/.env (no dotenv dependency)
+  src/routes/<feature>.routes.ts  thin Express routers mounted under /api
+  src/features/<feature>/     service.ts, schema.ts, types.ts (business rules)
+  src/lib/db.ts               Prisma client singleton
+  src/lib/auth.ts             JWT signing/verification + Express middleware
+  src/lib/http.ts             ApiError, asyncHandler, global error middleware
+  src/lib/constants.ts        material/status labels used by services
+
 src/app/(auth)/               login, register (redirects signed-in users)
 src/app/(user)/               marketplace, lots/[id], lots/new, my-lots, my-orders, profile
 src/app/officer/              dashboard, users, lots (officer-only layout)
-src/app/api/<feature>/...     route.ts files
-src/app/api/health/route.ts   liveness endpoint (implemented in T1)
-src/app/api/me/route.ts       current-user profile (implemented in T2)
-src/app/api/lots/...          listings, own lots, marketplace feed, detail, edits/removal (T3, T4)
-src/app/api/orders/...        place, list, confirm handover, cancel (T5)
-src/app/api/classify/route.ts photo upload + classifier stub (T3)
-src/app/api/uploads/[id]/     Photo bytes from the database (T3)
-src/features/<feature>/       service.ts, schema.ts, components/
+src/features/<feature>/       components + frontend types only
 src/components/ui/            shared primitives
 src/components/layout/        Navbar, OfficerSidebar
-src/lib/                      db.ts, auth.ts, http.ts, api-client.ts, constants.ts
+src/lib/api-client.ts         browser fetch wrapper (credentials: include)
+src/lib/auth.ts               temporary frontend cookie helper for route guards
+src/lib/constants.ts          labels and badge colours
 docs/                         architecture, API registry, progress
 ```
 
@@ -35,30 +48,33 @@ Features are: `auth`, `lots`, `orders`, `events`, `admin`, `classifier`.
 Page / Component
       ↓
 src/lib/api-client.ts
+      ↓  HTTP + session cookie + CORS
+backend/src/routes/<feature>.routes.ts
       ↓
-src/app/api/**/route.ts
+backend/src/features/<feature>/service.ts
       ↓
-src/features/<feature>/service.ts
-      ↓
-Prisma (src/lib/db.ts)
+Prisma (backend/src/lib/db.ts) → PostgreSQL
 ```
 
 Rules:
 
 - Pages and components never import Prisma or feature services.
-- Route files stay thin: `route()` wrapper, auth/role check, zod parse, one
-  service call, JSON response.
-- Business rules and all database access live in the feature service.
+- Express routers stay thin: auth/role middleware, zod parse, one service call,
+  JSON response.
+- Business rules and all database access live in the backend feature service.
 - Every lot state change runs in `prisma.$transaction` and calls
   `logEvent()` in the same transaction.
-- Route protection uses server layouts (`getSession` + redirect) and helper
-  checks. There is no Next.js middleware.
-- Errors are thrown as `ApiError(status, message)`; responses use
-  `{ "error": "..." }`. Successful responses are plain JSON.
+- Route protection is enforced by `requireAuth` / `requireRole` middleware in
+  the API. The frontend layouts still read the session cookie (temporarily via
+  `src/lib/auth.ts`) to redirect visitors before rendering.
+- Errors are thrown as `ApiError(status, message)`. `asyncHandler` forwards
+  failures to one global error middleware that returns `{ "error": "..." }`
+  with the same status codes (zod → 400, ApiError as is, unexpected → 500).
+  Successful responses are plain JSON.
 
 ## Data model
 
-`prisma/schema.prisma` is the source of truth.
+`backend/prisma/schema.prisma` is the source of truth.
 
 - **User** — `id`, unique `email`, `passwordHash`, `role` (`USER` | `OFFICER`),
   `isActive`, `createdAt`. Users both sell and buy; officers come from the seed.
@@ -76,45 +92,51 @@ Rules:
   committed image files.
 
 Enums live only in the Prisma schema and are imported from `@prisma/client`.
-The generated client is a singleton in `src/lib/db.ts`.
+The generated client is a singleton in `backend/src/lib/db.ts`.
 
 ## Auth and roles
 
-Implemented in T2 with `src/lib/auth.ts` and `src/features/auth/`.
+The API implementation lives in `backend/src/lib/auth.ts` and
+`backend/src/features/auth/`; the frontend keeps a small cookie-reading helper
+in `src/lib/auth.ts` for layout redirects until the frontend is rewired.
 
 - Login verifies the bcrypt hash, rejects inactive accounts, and signs a 1-day
   HS256 JWT (`sub` = user id, `role`) with jose. The token lives only in the
-  `ecowaste_session` httpOnly, SameSite=Lax cookie.
-- `getSession()` verifies the JWT and returns `{ userId, role }` or `null`.
-  `requireAuth()` throws 401; `requireRole()` throws 401/403. Routes use these
-  helpers; checked-in user data is re-read from the database by the service.
-- Pages are guarded in server layouts: `(user)/layout.tsx` redirects signed-out
-  visitors to `/login`; `officer/layout.tsx` also redirects non-officers to
-  `/marketplace`. `(auth)/layout.tsx` sends signed-in users to their home area.
-  There is no middleware.
+  `ecowaste_session` httpOnly, SameSite=Lax cookie (`Secure` in production).
+- `getSession(req)` verifies the JWT from `req.cookies` and returns
+  `{ userId, role }` or `null`. `requireAuth` and `requireRole` are Express
+  middleware: they attach `req.session`, throw 401 when signed out, and throw
+  403 for the wrong role. Checked-in user data is re-read from the database by
+  the service.
+- Pages are still guarded in server layouts: `(user)/layout.tsx` redirects
+  signed-out visitors to `/login`; `officer/layout.tsx` also redirects
+  non-officers to `/marketplace`. `(auth)/layout.tsx` sends signed-in users to
+  their home area. There is no Next.js middleware.
 - Login redirects USER to `/marketplace` and OFFICER to `/officer/dashboard`.
-  The Navbar is a server component: it reads the session and shows public,
-  user, or officer links plus the logout button.
+  The Navbar is a server component: it reads the session cookie and shows
+  public, user, or officer links plus the logout button.
 - Public registration always creates USER. Seed accounts:
-  `officer@ecowaste.test / Officer123!`, `user1@ecowaste.test` and
-  `user2@ecowaste.test` / `User1234!`.
+  `officer@ecowaste.test / Officer123!`, `user1@ecowaste.test`,
+  `user2@ecowaste.test`, and `user3@ecowaste.test` / `User1234!`.
 
 ## Lots and photos
 
-Implemented in T3 with `src/features/lots/` and `src/features/classifier/`.
+Implemented in T3 with `backend/src/features/lots/`,
+`backend/src/features/classifier/`, and their frontend components.
 
-- `POST /api/classify` validates an uploaded image (JPG/PNG/WebP, ≤ 4 MB),
-  stores it as a `Photo` row, then calls the classifier stub. The stub returns
-  no label; the user always confirms the material. The lot stores `photoPath`
-  (`/api/uploads/<id>`) plus optional `aiLabel` and `aiConfidence`.
-- `GET /api/uploads/[id]` reads the `Photo` row and returns the bytes with the
+- `POST /api/classify` accepts `multipart/form-data` through multer (5 MB
+  parser cap, JPG/PNG/WebP only). The service keeps the user-facing 4 MB
+  validation, stores the bytes as a `Photo` row, then calls the classifier
+  stub. The stub returns no label; the user always confirms the material. The
+  lot stores `photoPath` (`/api/uploads/<id>`) plus optional `aiLabel` and
+  `aiConfidence`.
+- `GET /api/uploads/:file` reads the `Photo` row and returns the bytes with the
   stored content type. Ids are validated against a strict pattern, so
   traversal is impossible. Photos are public so marketplace cards can show
-  them without an extra session check. There is no local `uploads/` directory.
-  Seeded demo lots use material-specific
-  `https://thumb.wikimedia.org/...` links, which the marketplace renders
-  directly; real uploads always use `/api/uploads/<id>`. Credits and licenses
-  are listed in `docs/PHOTO_CREDITS.md`.
+  them without an extra session check. Photo bytes deliberately stay in
+  PostgreSQL (T10) so the API works on a read-only/serverless filesystem;
+  `backend/uploads/` exists only as an ignored placeholder and no request
+  writes there.
 - Creating a lot and logging `LOT_CREATED` plus exactly one of
   `LABEL_SET_MANUALLY`, `LABEL_CONFIRMED`, `LABEL_CORRECTED` happen in one
   transaction.
@@ -128,7 +150,7 @@ Implemented in T3 with `src/features/lots/` and `src/features/classifier/`.
 
 ## Marketplace and lot detail
 
-Implemented in T4 with `src/features/lots/service.ts` and
+Implemented in T4 with `backend/src/features/lots/service.ts` and
 `src/features/lots/components/`.
 
 - `GET /api/lots` is the marketplace feed. `listLots()` builds a Prisma `where`
@@ -155,7 +177,7 @@ Implemented in T4 with `src/features/lots/service.ts` and
 
 ## Orders and handover
 
-Implemented in T5 with `src/features/orders/`.
+Implemented in T5 with `backend/src/features/orders/`.
 
 - `POST /api/orders` reserves a whole lot. Inside one transaction `placeOrder()`
   checks the lot and seller, conditionally updates the lot from `AVAILABLE` to
@@ -184,7 +206,7 @@ Implemented in T5 with `src/features/orders/`.
 
 ## Lot history and timeline
 
-Implemented in T6 with `src/features/events/`.
+Implemented in T6 with `backend/src/features/events/`.
 
 - `LotEvent` is append-only. `logEvent(tx, lotId, type, actorId, note)` is the
   only writer; there are no update or delete helpers, and no route mutates or
@@ -211,12 +233,13 @@ Implemented in T6 with `src/features/events/`.
   detail loads on the client and the anchor does not exist at navigation time.
 - `/my-lots` rows and `/my-orders` cards link to `/lots/[id]#history` so a
   seller or buyer can jump straight to the history of the related lot.
-- Seeded lots have no `LotEvent` rows by design; their timeline shows
-  `No history has been recorded for this lot yet.`
+- Seed creates `LOT_CREATED` + `LABEL_SET_MANUALLY` for new demo lots and the
+  order events for the three demo orders. Re-seeding is idempotent and does not
+  duplicate them.
 
 ## Officer area
 
-Implemented in T7 with `src/features/admin/`.
+Implemented in T7 with `backend/src/features/admin/`.
 
 - All `/api/admin/*` routes enforce `requireRole(Role.OFFICER)` — 401 without
   cookie, 403 for USER.
@@ -255,18 +278,28 @@ the officer admin area.
 
 | Feature | FRs | Service file | Routes | Pages |
 | --- | --- | --- | --- | --- |
-| Auth | FR01, FR02 | `src/features/auth/service.ts` | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/me` | `(auth)/login`, `(auth)/register`, `(user)/profile` |
-| Lots | FR03, FR04, FR09, FR10, FR11 | `src/features/lots/service.ts` | `/api/lots`, `/api/lots/mine`, `/api/lots/[id]`, `/api/classify`, `/api/uploads/[id]` | `(user)/marketplace`, `(user)/lots/[id]`, `(user)/lots/new`, `(user)/my-lots` |
-| Orders | FR12, FR13, FR14 | `src/features/orders/service.ts` | `/api/orders`, `/api/orders/[id]/confirm`, `/api/orders/[id]/cancel` | `(user)/my-orders`, order actions on lot detail |
-| Events | FR17, FR18, FR19 | `src/features/events/service.ts` | `/api/lots/[id]/timeline` | Lot timeline on `(user)/lots/[id]`; history links from `my-lots` and `my-orders` |
-| Admin | FR20 | `src/features/admin/service.ts` | `/api/admin/stats`, `/api/admin/users`, `/api/admin/users/[id]`, `/api/admin/lots`, `/api/admin/lots/[id]/remove` | `officer/dashboard`, `officer/users`, `officer/lots` |
-| Classifier | stub (no FR) | `src/features/classifier/service.ts` | `/api/classify` (stub) | Suggestion panel on `(user)/lots/new` |
+| Auth | FR01, FR02 | `backend/src/features/auth/service.ts` | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/me` | `(auth)/login`, `(auth)/register`, `(user)/profile` |
+| Lots | FR03, FR04, FR09, FR10, FR11 | `backend/src/features/lots/service.ts` | `/api/lots`, `/api/lots/mine`, `/api/lots/[id]`, `/api/classify`, `/api/uploads/[id]` | `(user)/marketplace`, `(user)/lots/[id]`, `(user)/lots/new`, `(user)/my-lots` |
+| Orders | FR12, FR13, FR14 | `backend/src/features/orders/service.ts` | `/api/orders`, `/api/orders/mine`, `/api/orders/[id]/confirm-handover`, `/api/orders/[id]/cancel` | `(user)/my-orders`, order actions on lot detail |
+| Events | FR17, FR18, FR19 | `backend/src/features/events/service.ts` | `/api/lots/[id]/timeline` | Lot timeline on `(user)/lots/[id]`; history links from `my-lots` and `my-orders` |
+| Admin | FR20 | `backend/src/features/admin/service.ts` | `/api/admin/stats`, `/api/admin/users`, `/api/admin/users/[id]`, `/api/admin/lots`, `/api/admin/lots/[id]/remove` | `officer/dashboard`, `officer/users`, `officer/lots` |
+| Classifier | stub (no FR) | `backend/src/features/classifier/service.ts` | `/api/classify` (stub) | Suggestion panel on `(user)/lots/new` |
 
 ## Cross-cutting helpers
 
-- `src/lib/http.ts` — `ApiError` and `route()` exception/JSON wrapper.
-- `src/lib/auth.ts` — JWT signing/verification, httpOnly cookie session,
-  `requireAuth()` / `requireRole()`.
+Backend:
+
+- `backend/src/lib/http.ts` — `ApiError`, `asyncHandler`, and the global error
+  middleware that emits `{ error }` (zod and upload errors → 400).
+- `backend/src/lib/auth.ts` — JWT signing/verification with Express
+  `req.cookies` / `res.cookie`, `requireAuth`, `requireRole`.
+- `backend/src/lib/db.ts` — Prisma client singleton.
+- `backend/src/lib/constants.ts` — labels used by service event notes.
+
+Frontend:
+
 - `src/lib/api-client.ts` — browser fetch wrapper; sends cookies, unwraps
-  `{ error }`, redirects to `/login` on 401.
-- `src/lib/constants.ts` — material/status labels and badge colours.
+  `{ error }`, redirects to `/login` on 401. It still uses same-origin paths
+  until S2 points it at `http://localhost:4000`.
+- `src/lib/auth.ts` — temporary cookie helper used by layouts and the Navbar.
+- `src/lib/constants.ts` — labels and badge colours.

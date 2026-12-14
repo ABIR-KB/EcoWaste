@@ -4,18 +4,18 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
+    "build": "prisma generate --schema backend/prisma/schema.prisma && next build",
     "start": "next start",
     "lint": "eslint",
-    "db:migrate": "prisma migrate dev",
-    "db:seed": "prisma db seed",
-    "db:generate": "prisma generate",
-    "db:studio": "prisma studio",
-    "postinstall": "prisma generate",
-    "smoke": "node scripts/smoke.mjs"
-  },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
+    "db:migrate": "npm --prefix backend run db:migrate",
+    "db:seed": "npm --prefix backend run db:seed",
+    "db:generate": "prisma generate --schema backend/prisma/schema.prisma",
+    "db:studio": "prisma studio --schema backend/prisma/schema.prisma",
+    "postinstall": "prisma generate --schema backend/prisma/schema.prisma",
+    "api:dev": "npm --prefix backend run dev",
+    "api:build": "npm --prefix backend run build",
+    "api:start": "npm --prefix backend run start",
+    "smoke": "npm --prefix backend run smoke"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
