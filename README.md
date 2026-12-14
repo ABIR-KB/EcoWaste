@@ -48,9 +48,11 @@ Prerequisites: Node.js 22+, npm, and PostgreSQL (Docker is the quickest option).
    instance and choose a long random `JWT_SECRET`. The frontend only needs
    `BACKEND_URL`; it defaults to `http://localhost:4000`.
 
-3. Install dependencies for both apps:
+3. Install dependencies. The root package only holds the dev helper
+   (`concurrently`); each app has its own dependencies:
 
    ```bash
+   npm install
    cd backend && npm install && cd ..
    cd frontend && npm install && cd ..
    ```

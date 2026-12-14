@@ -65,6 +65,7 @@ Prisma (backend/src/lib/db.ts) → PostgreSQL
 
 Rules:
 
+- The frontend never imports Prisma or server code; the backend never imports React or frontend code.
 - Pages and components never import Prisma or feature services.
 - Express routers stay thin: auth/role middleware, zod parse, one service call,
   JSON response.
@@ -79,6 +80,46 @@ Rules:
   failures to one global error middleware that returns `{ "error": "..." }`
   with the same status codes (zod → 400, ApiError as is, unexpected → 500).
   Successful responses are plain JSON.
+
+## Proxy rewrite and cookie flow
+
+The browser only ever talks to the frontend origin (`http://localhost:3000` in
+development). `frontend/next.config.ts` rewrites `/api/:path*` to
+`${BACKEND_URL}/api/:path*` (default `http://localhost:4000`). The rewrite is
+the whole integration; there are no Next.js route handlers and the browser
+never calls port 4000 directly.
+
+Why the rewrite:
+
+- The session cookie is `httpOnly` and `SameSite=Lax`. Keeping every API call
+  same-origin avoids CORS preflights, third-party-cookie restrictions, and
+  `Set-Cookie` domain problems.
+- Relative URLs such as `/api/uploads/<id>` render in `<img>` tags without
+  exposing the API host, and uploaded photos travel through the same proxy.
+- The frontend can be deployed to a host that reaches the API privately
+  server-side; the browser only needs the frontend hostname.
+
+Cookie flow:
+
+1. The browser posts to `/api/auth/login` on the frontend origin.
+2. Next proxies the request to the API. The API responds with
+   `Set-Cookie: ecowaste_session=<JWT>; HttpOnly; SameSite=Lax; Path=/`
+   (`Secure` when `NODE_ENV=production`).
+3. The browser stores the cookie for the frontend host, because the response
+   came from that origin.
+4. Every later `/api/*` request (and every image request) carries the cookie.
+   Next forwards the `Cookie` header to the API, which verifies the JWT with
+   `getSession(req)`.
+5. Server components cannot read the browser cookie jar. `getSession()` in
+   `frontend/src/lib/session.ts` takes the incoming `Cookie` header and calls
+   `${BACKEND_URL}/api/me` directly; layouts redirect when it returns null.
+
+Production notes: `BACKEND_URL` is read at build time and baked into the
+rewrite, so set it before `npm run build` on the frontend host. It must be
+reachable from that server, not from the visitor's browser. `FRONTEND_ORIGIN`
+on the API is only for direct cross-origin calls with credentials (CORS); the
+normal browser flow does not use CORS. Because production adds `Secure` to the
+cookie, serve the frontend over HTTPS.
 
 ## Data model
 
@@ -146,7 +187,8 @@ Implemented in T3 with `backend/src/features/lots/`,
   stored content type. Ids are validated against a strict pattern, so
   traversal is impossible. Photos are public so marketplace cards can show
   them without an extra session check. Photo bytes deliberately stay in
-  PostgreSQL (T10) so the API works on a read-only/serverless filesystem;
+  PostgreSQL (production readiness) so the API works on a read-only/serverless
+  filesystem;
   `backend/uploads/` exists only as an ignored placeholder and no request
   writes there.
 - Creating a lot and logging `LOT_CREATED` plus exactly one of

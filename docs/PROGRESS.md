@@ -10,14 +10,51 @@ Update at the end of every task. Status: todo | in-progress | done
 | T5 | Orders and handover | FR12, FR13, FR14 | done |
 | T6 | Lot history and timeline | FR17, FR18, FR19 | done |
 | T7 | Officer dashboard and admin | FR20 | done |
-| T8 | Hardening, smoke test, README | - | done |
+| T8 | Hardening, smoke test, README, production readiness | - | done |
 | T9 | Optional: Electron wrapper for officer area | - | done |
-| T10 | Production readiness (Vercel + Neon) | - | done |
+| T10 | Split into frontend and backend (S1–S3) | - | done |
 | T11 | Demo photo links for seeded lots | - | done |
-| S1 | Split backend into standalone Express API | - | done |
-| S2 | Standalone frontend client using the API | - | done |
 
 ## Last note
+
+T10 complete (S3 docs and run scripts). The repository is now two deployable
+apps, and the docs and root scripts describe that layout.
+
+- `AGENTS.md` states the two-app stack and the layering
+  `Page/Component -> api-client -> HTTP /api (Next rewrite) -> Express route ->
+  service -> Prisma`. It forbids Prisma/server imports in the frontend and
+  React imports in the backend, and the Definition of Done runs the checks for
+  whichever app changed.
+- `docs/ARCHITECTURE.md` has a dedicated "Proxy rewrite and cookie flow"
+  section: why the rewrite exists, how `Set-Cookie` becomes a frontend-origin
+  cookie, how `getSession()` forwards the cookie for server layouts, and the
+  production `BACKEND_URL` / `FRONTEND_ORIGIN` / `Secure` notes.
+- `docs/API.md` keeps `http://localhost:4000` as the base URL and documents
+  that browser calls go through the frontend rewrite.
+- `README.md` is the run book: prerequisites, the Docker database command, env
+  vars per app, backend-then-frontend startup, demo accounts, smoke tests, and
+  production notes.
+- Root `package.json` adds two convenience scripts: `npm run dev` (both apps via
+  `concurrently`) and `npm run smoke` (delegates to the backend).
+
+Root install is separate: `npm install` at the root installs only
+`concurrently`; `backend/` and `frontend/` still install their own packages.
+
+Verify: `npm install` at the root, then `npm run dev`; both servers start and
+`http://localhost:3000/api/health` responds through the rewrite. With the API
+running, `npm run smoke` prints the backend PASS/FAIL checks. Docs were
+reviewed against the tree.
+
+Gotchas:
+- `npm run dev` fails if either app is missing dependencies or its `.env`;
+  configure and install each app first.
+- `concurrently` is a root-only dependency; the apps do not depend on it.
+- `BACKEND_URL` is compiled into the frontend build. Changing it needs a
+  rebuild, not just a restart.
+- Start the API before the frontend; `/api/*` returns errors until port 4000 is
+  listening.
+
+## Previous note (S2 — frontend split)
 
 S2 complete. The Next.js UI now lives in `frontend/` and is a pure client of
 the Express API.
@@ -77,7 +114,7 @@ TypeScript API on port 4000.
   through `asyncHandler` plus one global error middleware.
 - Every request/response shape in `docs/API.md` is preserved. Smoke passes
   145/145 against `http://localhost:4000`.
-- Photos remain PostgreSQL `Photo` rows (T10 decision) so uploads still work on
+- Photos remain PostgreSQL `Photo` rows (production-readiness decision) so uploads still work on
   serverless. Multer uses memory storage with a 5 MB parser cap; the service
   keeps the 4 MB validation and existing error messages. `backend/uploads/` is
   an ignored placeholder only.
@@ -128,9 +165,9 @@ Gotchas:
 - All 15 demo lots have photos, but 3 are `SOLD`/`RESERVED`, so the marketplace
   shows 12 cards.
 
-## Previous note (T10)
+## Previous note (T8 follow-up — production readiness)
 
-T10 complete. Production readiness for Vercel + Neon.
+Production readiness for Vercel + Neon complete.
 
 - Photos are stored as `Photo` rows (`id`, `data` Bytes, `mimeType`,
   `createdAt`) instead of files in `uploads/`. `POST /api/classify` writes the
@@ -190,10 +227,12 @@ Gotchas:
 
 ## Next
 
-- Production deployment pass: set `frontend`'s `BACKEND_URL` before
-  `npm run build`, deploy the API and frontend separately, and run
-  `npx prisma migrate deploy` against the production database.
-- Optional polish only; no course backlog item is required for this split.
+- Production deployment: deploy `backend/` and `frontend/` separately. On the
+  frontend host set `BACKEND_URL` before `npm run build`; on the API host set
+  `FRONTEND_ORIGIN`, `NODE_ENV=production`, `JWT_SECRET`, `DATABASE_URL` and
+  `DIRECT_URL`, then run `npx prisma migrate deploy`. Serve both over HTTPS so
+  the `Secure` session cookie is stored.
+- Optional polish only; no course backlog item is required.
 
 ## Known issues
 - Abandoned `Photo` rows are not cleaned up automatically.
@@ -201,15 +240,21 @@ Gotchas:
   PostgreSQL.
 - `BACKEND_URL` is read when the frontend is built, because Next compiles
   rewrite destinations into the build output. Rebuild after changing it.
+- The root `npm run dev` helper needs three installs: root, `backend/`, and
+  `frontend/`. It is convenience only; running the apps in two terminals still
+  works.
 
 ## Dependencies added
+Root:
+- `concurrently` 10.1.0 (dev) — run the API and frontend together from
+  `npm run dev`; the apps do not depend on it.
+
 Backend:
 - `@prisma/client` 6.19.3 + `prisma` 6.19.3 — ORM and migrations
 - `zod` 4.6.7 — request validation
 - `jose` 6.3.1 — session JWT
 - `bcryptjs` 3.0.3 — password hashing (types included in package)
 - `tsx` 4.23.16 (dev) — run `backend/prisma/seed.ts` and `src/server.ts`
-- `recharts` 3.11.3 — charts on the officer dashboard (bar, doughnut, line)
 - `express` 5.3.0 — backend HTTP framework
 - `cors` 2.8.6 — allow the Next.js origin with credentials
 - `cookie-parser` 1.4.7 — read the session cookie in Express
@@ -218,6 +263,6 @@ Backend:
   `@types/cookie-parser` 1.4.10, `@types/multer` 2.3.0 (dev)
 
 Frontend:
-- No new dependency in S2. Next.js, React, Tailwind, recharts, ESLint and
+- No new dependency in S2/S3. Next.js, React, Tailwind, recharts, ESLint and
   TypeScript remain; `@prisma/client`, `prisma`, `bcryptjs`, `jose`, and `zod`
   were removed from the frontend package.

@@ -8,12 +8,13 @@ Municipal waste and recycling marketplace. University course project, deadline T
 
 ## Stack
 Two apps in one repo:
-- Frontend: frontend/ — Next.js (App Router, TypeScript, src/ dir), Tailwind CSS, recharts. UI only; all API calls are same-origin and proxied to the backend.
-- Backend: backend/ — Express 5 + TypeScript, PostgreSQL + Prisma, zod, jose (JWT in httpOnly cookie), bcryptjs, multer. All /api routes, business rules, DB access, and uploads.
+- Frontend: frontend/ — Next.js 16 (App Router, TypeScript, src/ dir), Tailwind CSS, recharts. UI only; every API call is same-origin and proxied to the backend.
+- Backend: backend/ — Express 5 + TypeScript, PostgreSQL + Prisma, zod, jose (JWT in httpOnly cookie), bcryptjs, multer. It owns all /api routes, business rules, DB access, and uploads.
 Follow the installed versions' current docs for setup details.
 
 ## Layering (never break)
-Page/Component -> frontend/src/lib/api-client.ts -> (HTTP + session cookie, proxied by Next) -> backend/src/routes/<f>.routes.ts -> backend/src/features/<f>/service.ts -> prisma
+Page/Component -> frontend/src/lib/api-client.ts -> HTTP /api (Next rewrite) -> backend/src/routes/<f>.routes.ts -> backend/src/features/<f>/service.ts -> Prisma
+- The frontend never imports Prisma or server code; the backend never imports React.
 - Pages and components never import prisma or services.
 - Express routers are thin: requireAuth/requireRole middleware, parse input with the feature's zod schema, call ONE service function, return JSON.
 - All business rules and all DB access live in backend/src/features/<f>/service.ts.
@@ -57,7 +58,7 @@ docs/RUNNING.md                  step-by-step setup and run guide
 - Out of scope: payments, notifications, multi-language, mobile app, routing, ratings.
 
 ## Definition of done (every task)
-1. `cd frontend && npx tsc --noEmit && npm run lint && npm run build`, and `cd backend && npx tsc --noEmit`, are clean.
+1. Run the checks for whichever app changed. Frontend: `cd frontend && npx tsc --noEmit && npm run lint && npm run build`. Backend: `cd backend && npx tsc --noEmit`. Docs-only changes need no app build.
 2. New endpoints verified (curl or a section added to backend/scripts/smoke.mjs) and the UI flow clicked through.
 3. docs/API.md updated for the feature; docs/ARCHITECTURE.md updated if structure changed.
 4. docs/PROGRESS.md updated: task status, "Last note" (what exists, how to verify, gotchas), "Next".

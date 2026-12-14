@@ -1,0 +1,13 @@
+{
+  "name": "ecowaste",
+  "version": "0.1.0",
+  "private": true,
+  "description": "EcoWaste root convenience scripts (the apps live in backend/ and frontend/)",
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,green \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
+    "smoke": "npm --prefix backend run smoke"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
