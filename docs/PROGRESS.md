@@ -68,6 +68,14 @@ apps, and the docs and root scripts describe that layout.
   page rendered; `--officer` → `/login` when signed out; `AUTO_START=0` →
   error screen; Retry re-boots; both servers stopped after quit. Not verified:
   signed-in flows inside the desktop window (no PostgreSQL on this machine).
+- `run-desktop.sh` (root) = `./run.sh --desktop`: the normal `run.sh` setup and
+  server start, then `npm --prefix frontend/desktop run start` (or
+  `start:officer` with `--officer`) with `AUTO_START=0`; closing the window
+  ends the script and its EXIT trap stops both servers. `run.sh` installs
+  `frontend/desktop` dependencies when missing in desktop mode. Verified with
+  a copy of `run.sh` whose database/migration steps were stubbed and whose
+  window closed itself: servers started by the script, desktop app connected
+  without starting its own, both servers stopped after the window closed.
 
 Root install is separate: `npm install` at the root installs only
 `concurrently`; `backend/` and `frontend/` still install their own packages.

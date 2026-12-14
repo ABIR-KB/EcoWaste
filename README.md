@@ -240,6 +240,20 @@ material. To plug in a real model, replace that function. It receives
 opens the full web app in its own window; it contains no UI or business logic
 of its own, so it always matches the web version.
 
+One command from the repo root (Git Bash on Windows, or bash on macOS/Linux)
+does the full `run.sh` setup (database, `.env`, installs, migrations, seed,
+both servers) and then opens the desktop window. Closing the window stops
+everything:
+
+```bash
+./run-desktop.sh              # desktop app
+./run-desktop.sh --officer    # opened on the officer dashboard
+./run-desktop.sh --prod       # production builds; also --no-seed, --no-docker
+```
+
+`./run-desktop.sh` is the same as `./run.sh --desktop`. Or run the app on its
+own:
+
 ```bash
 cd frontend/desktop
 npm install              # once (downloads Electron)
