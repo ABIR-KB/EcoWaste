@@ -38,12 +38,41 @@ const demoUsers = [
 ] as const;
 
 /**
- * Demo lots use remote placeholder images rather than committed photo files.
- * The seed is deterministic: the same lot always gets the same image.
+ * Demo lots use material-specific images hotlinked from Wikimedia Commons
+ * instead of committed photo files. Sources and licenses: docs/PHOTO_CREDITS.md.
  */
-function demoPhoto(seed: string): string {
-  return `https://picsum.photos/seed/ecowaste-${seed}/900/675`;
-}
+const DEMO_PHOTOS = {
+  plasticBales:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/26/Bales_of_PET_bottles_closeup.jpg/960px-Bales_of_PET_bottles_closeup.jpg",
+  plasticBottles:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c6/Plastic_bottles_for_recycling.jpg/960px-Plastic_bottles_for_recycling.jpg",
+  bottleCap:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/42/Recycle_bottle_cap.jpg/960px-Recycle_bottle_cap.jpg",
+  paperBundles:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7a/20080826_Waste_Paper.jpg/960px-20080826_Waste_Paper.jpg",
+  paperBales:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/16/Paper_recycling_in_Ponte_a_Serraglio.JPG/960px-Paper_recycling_in_Ponte_a_Serraglio.JPG",
+  paperCollection:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5e/Paper_recycling_in_Sweden_2020.jpg/960px-Paper_recycling_in_Sweden_2020.jpg",
+  cardboardRecycle:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/Letter_Blocks_Spelling_%27Recycle%27_with_Cardboard_Packaging.jpg/960px-Letter_Blocks_Spelling_%27Recycle%27_with_Cardboard_Packaging.jpg",
+  cardboardFlattened:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/25/Jerusalem_Khaim_Valero_square_flattened_cardboard_boxes.jpg/960px-Jerusalem_Khaim_Valero_square_flattened_cardboard_boxes.jpg",
+  scrapMetalCrane:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f0/Scrap_Metal_%28Eugene%2C_Oregon%29.jpg/960px-Scrap_Metal_%28Eugene%2C_Oregon%29.jpg",
+  scrapMetalFacility:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6d/Scrap_metal_recycling_-_geograph.org.uk_-_2931357.jpg/960px-Scrap_metal_recycling_-_geograph.org.uk_-_2931357.jpg",
+  scrapMetalYard:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Scrap_metal_recycling_facility_in_Longview%2C_Washington%27s_industrial_zone.jpg/960px-Scrap_metal_recycling_facility_in_Longview%2C_Washington%27s_industrial_zone.jpg",
+  glassBanks:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/43/Glass_bottles_next_to_glass_recycling_containers%2C_Hillegersberg%2C_Rotterdam_%282021%29_03.jpg/960px-Glass_bottles_next_to_glass_recycling_containers%2C_Hillegersberg%2C_Rotterdam_%282021%29_03.jpg",
+  glassBottles:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/86/Soju_bottles_in_a_glass_recycling_bin%2C_near_apartment_complex%2C_in_Korea.jpg/960px-Soju_bottles_in_a_glass_recycling_bin%2C_near_apartment_complex%2C_in_Korea.jpg",
+  wasteBarrels:
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/Solid_waste_in_plastic_barrels.jpg/960px-Solid_waste_in_plastic_barrels.jpg",
+  mixedRecycling:
+    "https://upload.wikimedia.org/wikipedia/commons/9/9c/Yellow_bin_for_mixed_dry_recycling%2C_Cwmbran_-_geograph.org.uk_-_4762588.jpg",
+} as const;
 
 type DemoLot = {
   sellerEmail: string;
@@ -62,56 +91,56 @@ const demoLots: DemoLot[] = [
     material: Material.PLASTIC,
     quantity: 18.5,
     location: "Riverside collection point",
-    photoPath: demoPhoto("plastic-riverside"),
+    photoPath: DEMO_PHOTOS.plasticBales,
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.PAPER,
     quantity: 40,
     location: "Northside community hub",
-    photoPath: demoPhoto("paper-northside"),
+    photoPath: DEMO_PHOTOS.paperBundles,
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.CARDBOARD,
     quantity: 22,
     location: "Old town bakery yard",
-    photoPath: demoPhoto("cardboard-bakery"),
+    photoPath: DEMO_PHOTOS.cardboardRecycle,
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.METAL,
     quantity: 65,
     location: "Harbor scrap dock",
-    photoPath: demoPhoto("metal-harbor"),
+    photoPath: DEMO_PHOTOS.scrapMetalCrane,
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.GLASS,
     quantity: 30,
     location: "Greenfield bottle bank",
-    photoPath: demoPhoto("glass-greenfield"),
+    photoPath: DEMO_PHOTOS.glassBanks,
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.OTHER,
     quantity: 12,
     location: "West end workshop",
-    photoPath: demoPhoto("other-westend"),
+    photoPath: DEMO_PHOTOS.wasteBarrels,
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.PLASTIC,
     quantity: 8,
     location: "Central market loading bay",
-    photoPath: demoPhoto("plastic-central-market"),
+    photoPath: DEMO_PHOTOS.plasticBottles,
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.PAPER,
     quantity: 55.5,
     location: "University recycling room",
-    photoPath: demoPhoto("paper-university"),
+    photoPath: DEMO_PHOTOS.paperBales,
   },
   // Sam Chen (user2) — seller
   {
@@ -119,49 +148,49 @@ const demoLots: DemoLot[] = [
     material: Material.CARDBOARD,
     quantity: 75,
     location: "Market street warehouse",
-    photoPath: demoPhoto("cardboard-market-street"),
+    photoPath: DEMO_PHOTOS.cardboardFlattened,
   },
   {
     sellerEmail: "user2@ecowaste.test",
     material: Material.METAL,
     quantity: 14,
     location: "East depot",
-    photoPath: demoPhoto("metal-east-depot"),
+    photoPath: DEMO_PHOTOS.scrapMetalFacility,
   },
   {
     sellerEmail: "user2@ecowaste.test",
     material: Material.GLASS,
     quantity: 48,
     location: "Riverside community centre",
-    photoPath: demoPhoto("glass-riverside"),
+    photoPath: DEMO_PHOTOS.glassBottles,
   },
   {
     sellerEmail: "user2@ecowaste.test",
     material: Material.PLASTIC,
     quantity: 27,
     location: "South park kiosk",
-    photoPath: demoPhoto("plastic-south-park"),
+    photoPath: DEMO_PHOTOS.bottleCap,
   },
   {
     sellerEmail: "user2@ecowaste.test",
     material: Material.PAPER,
     quantity: 9.5,
     location: "Library back entrance",
-    photoPath: demoPhoto("paper-library"),
+    photoPath: DEMO_PHOTOS.paperCollection,
   },
   {
     sellerEmail: "user2@ecowaste.test",
     material: Material.OTHER,
     quantity: 33,
     location: "Harbor workshop",
-    photoPath: demoPhoto("other-harbor-workshop"),
+    photoPath: DEMO_PHOTOS.mixedRecycling,
   },
   {
     sellerEmail: "user2@ecowaste.test",
     material: Material.METAL,
     quantity: 120,
     location: "Northside industrial estate",
-    photoPath: demoPhoto("metal-northside"),
+    photoPath: DEMO_PHOTOS.scrapMetalYard,
   },
 ];
 
@@ -262,6 +291,8 @@ async function main() {
           OR: [
             { photoPath: null },
             { photoPath: { startsWith: "https://picsum.photos/" } },
+            { photoPath: { startsWith: "https://thumb.wikimedia.org/" } },
+            { photoPath: { startsWith: "https://upload.wikimedia.org/" } },
           ],
         },
         data: { photoPath: lot.photoPath },

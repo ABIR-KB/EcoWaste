@@ -87,7 +87,7 @@ stored `Content-Type` and
 `unit` defaults to `kg` (1–20 characters); `location` is required (max 120).
 `photoPath` is optional. It must be a path returned by `/api/classify`
 (`/api/uploads/<id>`) or an `https://` image URL (max 500 characters), which
-the seed uses for demo lots.
+the seed uses for material-specific Wikimedia Commons demo photos.
 `aiLabel`/`aiConfidence` are the optional suggestion.
 
 The lot and its history are written in one transaction:

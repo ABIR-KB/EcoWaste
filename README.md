@@ -97,9 +97,9 @@ Created by `npm run db:seed`:
 | User | `user2@ecowaste.test` | `User1234!` | Sam Chen |
 | User | `user3@ecowaste.test` | `User1234!` | Jordan Lee |
 
-The seed also creates 15 demo lots with remote Picsum photo links, a completed
-handover order, and two pending orders — so the marketplace, My orders, and the
-lot timelines all show real data on first run.
+The seed also creates 15 demo lots with material-specific Wikimedia Commons
+photo links, a completed handover order, and two pending orders — so the
+marketplace, My orders, and the lot timelines all show real data on first run.
 
 Public registration creates USER accounts only; officers come from the seed.
 
@@ -186,8 +186,8 @@ create-lot form.
 - Never commit `.env`; keep `.env.example` current.
 - Lot photos are stored as `Photo` rows in PostgreSQL and served from
   `/api/uploads/<id>`. Max upload size is 4 MB (under Vercel's 4.5 MB body
-  limit). Seeded demo lots use external Picsum image links so no photo files
-  are committed.
+  limit). Seeded demo lots use external Wikimedia Commons image links (one per
+  material) so no photo files are committed; see `docs/PHOTO_CREDITS.md`.
 - Architecture decisions, full API reference, and task progress are in `docs/`.
 - See `AGENTS.md` for the layering rules and definition of done.
 

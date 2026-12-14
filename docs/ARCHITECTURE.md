@@ -72,7 +72,8 @@ Rules:
   timestamp. Indexed by lot.
 - **Photo** — uploaded image bytes (`data`), `mimeType`, and `createdAt`. Lots
   store `photoPath` as `/api/uploads/<id>` rather than a filesystem path.
-  Seeded demo lots use remote Picsum URLs instead of committed image files.
+  Seeded demo lots use material-specific Wikimedia Commons URLs instead of
+  committed image files.
 
 Enums live only in the Prisma schema and are imported from `@prisma/client`.
 The generated client is a singleton in `src/lib/db.ts`.
@@ -110,8 +111,10 @@ Implemented in T3 with `src/features/lots/` and `src/features/classifier/`.
   stored content type. Ids are validated against a strict pattern, so
   traversal is impossible. Photos are public so marketplace cards can show
   them without an extra session check. There is no local `uploads/` directory.
-  Seeded demo lots use `https://picsum.photos/seed/...` links, which the
-  marketplace renders directly; real uploads always use `/api/uploads/<id>`.
+  Seeded demo lots use material-specific
+  `https://thumb.wikimedia.org/...` links, which the marketplace renders
+  directly; real uploads always use `/api/uploads/<id>`. Credits and licenses
+  are listed in `docs/PHOTO_CREDITS.md`.
 - Creating a lot and logging `LOT_CREATED` plus exactly one of
   `LABEL_SET_MANUALLY`, `LABEL_CONFIRMED`, `LABEL_CORRECTED` happen in one
   transaction.

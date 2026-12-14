@@ -17,26 +17,29 @@ Update at the end of every task. Status: todo | in-progress | done
 
 ## Last note
 
-T11 complete. Seeded lots now show remote placeholder photos.
+T11 complete. Seeded lots show material-specific remote photos.
 
-- Every demo lot in `prisma/seed.ts` has a deterministic
-  `https://picsum.photos/seed/...` image URL. No image files are committed and
-  user uploads still live in the `Photo` table.
-- Re-seeding refreshes Picsum links (including on existing demo lots) but does
-  not overwrite a real uploaded photo (`/api/uploads/<id>`).
+- Every demo lot in `prisma/seed.ts` uses a Wikimedia Commons image that matches
+  its material (plastic bales/bottles, waste paper, cardboard, scrap metal,
+  glass bottles, mixed waste). No image files are committed and user uploads
+  still live in the `Photo` table.
+- Re-seeding refreshes Commons/Picsum links (including on existing demo lots)
+  but does not overwrite a real uploaded photo (`/api/uploads/<id>`).
 - `photoPath` validation accepts either `/api/uploads/<id>` or an `https://`
   image URL (max 500 characters).
-- `npm run db:seed` was run; the live marketplace shows a photo on all 15 demo
-  lots.
+- Sources, authors, and licenses are listed in `docs/PHOTO_CREDITS.md`.
+- `npm run db:seed` was run; the live marketplace shows the correct image on
+  all 12 available demo cards.
 
-Verify: run `npm run db:seed`, start the app, open `/marketplace`; every seeded
-card shows an image. Upload a photo on `/lots/new` and confirm it still renders
-from `/api/uploads/<id>`.
+Verify: run `npm run db:seed`, start the app, open `/marketplace`; each seeded
+card shows an image matching its material badge. Upload a photo on `/lots/new`
+and confirm it still renders from `/api/uploads/<id>`.
 
 Gotchas:
-- Demo images require internet access (Picsum). User-uploaded photos do not —
-  they are served from PostgreSQL.
-- Picsum returns arbitrary photography, not material-specific images.
+- Demo images require internet access (Wikimedia Commons). User-uploaded
+  photos do not — they are served from PostgreSQL.
+- All 15 demo lots have photos, but 3 are `SOLD`/`RESERVED`, so the marketplace
+  shows 12 cards.
 
 ## Previous note (T10)
 
