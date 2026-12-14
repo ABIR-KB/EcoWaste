@@ -24,9 +24,16 @@ const searchTextSchema = z.preprocess(
   z.string().trim().min(1).max(120).optional(),
 );
 
+const UPLOADED_PHOTO = /^\/api\/uploads\/[a-z0-9]+$/i;
+const REMOTE_PHOTO = /^https:\/\/[^\s]+$/i;
+
 const photoPathSchema = z
   .string()
-  .regex(/^\/api\/uploads\/[a-z0-9]+$/i, "Photo path is invalid");
+  .max(500)
+  .refine(
+    (value) => UPLOADED_PHOTO.test(value) || REMOTE_PHOTO.test(value),
+    "Photo path is invalid",
+  );
 
 export const createLotSchema = z.object({
   material: z.enum(Material, { error: "Choose a material" }),

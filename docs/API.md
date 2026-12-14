@@ -85,7 +85,9 @@ stored `Content-Type` and
 `POST /api/lots` creates a listing. `material` is one of `PLASTIC`, `PAPER`,
 `CARDBOARD`, `METAL`, `GLASS`, `OTHER`; `quantity` must be greater than 0;
 `unit` defaults to `kg` (1–20 characters); `location` is required (max 120).
-`photoPath` is optional but must be a path returned by `/api/classify`.
+`photoPath` is optional. It must be a path returned by `/api/classify`
+(`/api/uploads/<id>`) or an `https://` image URL (max 500 characters), which
+the seed uses for demo lots.
 `aiLabel`/`aiConfidence` are the optional suggestion.
 
 The lot and its history are written in one transaction:

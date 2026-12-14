@@ -13,8 +13,32 @@ Update at the end of every task. Status: todo | in-progress | done
 | T8 | Hardening, smoke test, README | - | done |
 | T9 | Optional: Electron wrapper for officer area | - | done |
 | T10 | Production readiness (Vercel + Neon) | - | done |
+| T11 | Demo photo links for seeded lots | - | done |
 
 ## Last note
+
+T11 complete. Seeded lots now show remote placeholder photos.
+
+- Every demo lot in `prisma/seed.ts` has a deterministic
+  `https://picsum.photos/seed/...` image URL. No image files are committed and
+  user uploads still live in the `Photo` table.
+- Re-seeding refreshes Picsum links (including on existing demo lots) but does
+  not overwrite a real uploaded photo (`/api/uploads/<id>`).
+- `photoPath` validation accepts either `/api/uploads/<id>` or an `https://`
+  image URL (max 500 characters).
+- `npm run db:seed` was run; the live marketplace shows a photo on all 15 demo
+  lots.
+
+Verify: run `npm run db:seed`, start the app, open `/marketplace`; every seeded
+card shows an image. Upload a photo on `/lots/new` and confirm it still renders
+from `/api/uploads/<id>`.
+
+Gotchas:
+- Demo images require internet access (Picsum). User-uploaded photos do not —
+  they are served from PostgreSQL.
+- Picsum returns arbitrary photography, not material-specific images.
+
+## Previous note (T10)
 
 T10 complete. Production readiness for Vercel + Neon.
 
@@ -130,7 +154,6 @@ Gotchas:
 - Auth helper uses a development fallback secret outside production;
   `AUTH_SECRET` (or `JWT_SECRET`) must be set in production.
 - Abandoned `Photo` rows are not cleaned up automatically.
-- Seed lots have no photos (placeholder UI exercised).
 
 ## Dependencies added
 - `@prisma/client` 6.19.3 + `prisma` 6.19.3 — ORM and migrations

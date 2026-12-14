@@ -37,12 +37,21 @@ const demoUsers = [
   },
 ] as const;
 
+/**
+ * Demo lots use remote placeholder images rather than committed photo files.
+ * The seed is deterministic: the same lot always gets the same image.
+ */
+function demoPhoto(seed: string): string {
+  return `https://picsum.photos/seed/ecowaste-${seed}/900/675`;
+}
+
 type DemoLot = {
   sellerEmail: string;
   material: Material;
   quantity: number;
   unit?: string;
   location: string;
+  photoPath: string;
   // Status is derived from orders; lots start AVAILABLE and are updated.
 };
 
@@ -53,48 +62,56 @@ const demoLots: DemoLot[] = [
     material: Material.PLASTIC,
     quantity: 18.5,
     location: "Riverside collection point",
+    photoPath: demoPhoto("plastic-riverside"),
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.PAPER,
     quantity: 40,
     location: "Northside community hub",
+    photoPath: demoPhoto("paper-northside"),
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.CARDBOARD,
     quantity: 22,
     location: "Old town bakery yard",
+    photoPath: demoPhoto("cardboard-bakery"),
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.METAL,
     quantity: 65,
     location: "Harbor scrap dock",
+    photoPath: demoPhoto("metal-harbor"),
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.GLASS,
     quantity: 30,
     location: "Greenfield bottle bank",
+    photoPath: demoPhoto("glass-greenfield"),
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.OTHER,
     quantity: 12,
     location: "West end workshop",
+    photoPath: demoPhoto("other-westend"),
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.PLASTIC,
     quantity: 8,
     location: "Central market loading bay",
+    photoPath: demoPhoto("plastic-central-market"),
   },
   {
     sellerEmail: "user1@ecowaste.test",
     material: Material.PAPER,
     quantity: 55.5,
     location: "University recycling room",
+    photoPath: demoPhoto("paper-university"),
   },
   // Sam Chen (user2) — seller
   {
@@ -102,42 +119,49 @@ const demoLots: DemoLot[] = [
     material: Material.CARDBOARD,
     quantity: 75,
     location: "Market street warehouse",
+    photoPath: demoPhoto("cardboard-market-street"),
   },
   {
     sellerEmail: "user2@ecowaste.test",
     material: Material.METAL,
     quantity: 14,
     location: "East depot",
+    photoPath: demoPhoto("metal-east-depot"),
   },
   {
     sellerEmail: "user2@ecowaste.test",
     material: Material.GLASS,
     quantity: 48,
     location: "Riverside community centre",
+    photoPath: demoPhoto("glass-riverside"),
   },
   {
     sellerEmail: "user2@ecowaste.test",
     material: Material.PLASTIC,
     quantity: 27,
     location: "South park kiosk",
+    photoPath: demoPhoto("plastic-south-park"),
   },
   {
     sellerEmail: "user2@ecowaste.test",
     material: Material.PAPER,
     quantity: 9.5,
     location: "Library back entrance",
+    photoPath: demoPhoto("paper-library"),
   },
   {
     sellerEmail: "user2@ecowaste.test",
     material: Material.OTHER,
     quantity: 33,
     location: "Harbor workshop",
+    photoPath: demoPhoto("other-harbor-workshop"),
   },
   {
     sellerEmail: "user2@ecowaste.test",
     material: Material.METAL,
     quantity: 120,
     location: "Northside industrial estate",
+    photoPath: demoPhoto("metal-northside"),
   },
 ];
 
@@ -230,6 +254,18 @@ async function main() {
     if (existing) {
       lotId = existing.id;
       existingLots++;
+
+      // Refresh demo links without overriding real uploads saved by users.
+      await prisma.lot.updateMany({
+        where: {
+          id: lotId,
+          OR: [
+            { photoPath: null },
+            { photoPath: { startsWith: "https://picsum.photos/" } },
+          ],
+        },
+        data: { photoPath: lot.photoPath },
+      });
     } else {
       const created = await prisma.lot.create({
         data: {
@@ -238,6 +274,7 @@ async function main() {
           quantity: lot.quantity,
           unit: lot.unit ?? "kg",
           location: lot.location,
+          photoPath: lot.photoPath,
           status: LotStatus.AVAILABLE,
         },
       });
